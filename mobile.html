@@ -121,7 +121,7 @@
   @keyframes opendown { to { transform: translateY(101%); } }
 
   @media (max-width: 379px) { .device { grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 6px 4px; } .round { width: 46px; } .round i { width: 42px; height: 42px; } .head { gap: 7px; padding: 2px 7px 0; } }
-  @media (max-height: 700px) { .foot { gap: 8px; } .big { height: 44px; } .head { min-height: 32px; } }
+  @media (max-height: 700px) and (orientation: portrait) { .sheet { max-height: 54%; } .foot { gap: 8px; } .big { height: 44px; } .head { min-height: 32px; } }
 
   /* phone held sideways: a wider handset with the bottom controls on one line */
   @media (orientation: landscape) {

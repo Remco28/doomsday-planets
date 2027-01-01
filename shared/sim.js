@@ -1,0 +1,1076 @@
+/* 2D particle physics for colliding worlds: self-gravity + contact pressure + shock heating,
+ * with composition-dependent behaviour. No DOM access, so it can run under node for testing.
+ *
+ * Units: length = Earth radius, mass = Earth mass, G = 1, time = 805.5 s, speed = 7.91 km/s. */
+(function (root) {
+  'use strict';
+  const Lab = root.Lab;
+  const { U, MATERIALS, BODIES, SLOTS, ROGUE } = Lab.data;
+
+  const MAX = 3200;
+  const V0SQ = (U.V0_KMS * 1000) * (U.V0_KMS * 1000);
+  const K_REP = 460, C_NORMAL = 18, C_SHEAR = 3.5, K_COH = 14;
+  const ROCHE_FACTOR = 2.44;
+  // Melting, boiling and ionisation soak up energy, so very hot matter warms ever more slowly
+  const soak = T => 1 + (T / 6500) * (T / 6500);
+  const HEAT_SHARE = 0.55;          // rest of the lost energy goes into cracking rock and sound
+
+  const M_CP = MATERIALS.map(m => m.cp), M_MELT = MATERIALS.map(m => m.melt), M_VAP = MATERIALS.map(m => m.vap);
+  const M_VBOOST = MATERIALS.map(m => m.vboost), M_COH = MATERIALS.map(m => m.coh), M_DAMP = MATERIALS.map(m => m.damp);
+
+  function createStore() {
+    return {
+      n: 0,
+      px: new Float64Array(MAX), py: new Float64Array(MAX),
+      vx: new Float64Array(MAX), vy: new Float64Array(MAX),
+      ax: new Float64Array(MAX), ay: new Float64Array(MAX),   // contact + external
+      gx: new Float64Array(MAX), gy: new Float64Array(MAX),   // gravity
+      mass: new Float64Array(MAX), rad: new Float64Array(MAX),
+      temp: new Float32Array(MAX), base: new Float32Array(MAX),
+      u: new Float32Array(MAX), v: new Float32Array(MAX),     // rest position on the planet, -1..1
+      body: new Int16Array(MAX), mat: new Uint8Array(MAX),
+      alive: new Uint8Array(MAX), core: new Uint8Array(MAX), boiled: new Uint8Array(MAX),
+      order: new Int32Array(MAX), orderN: 0, left: new Float64Array(MAX)
+    };
+  }
+
+  /* ---------------- force kernels ---------------- */
+
+  function gravity(s, G) {
+    const { px, py, mass, rad, alive, gx, gy, n } = s;
+    gx.fill(0, 0, n); gy.fill(0, 0, n);
+    if (G <= 0) return 0;
+    let pe = 0;
+    for (let i = 0; i < n; i++) {
+      if (!alive[i]) continue;
+      const xi = px[i], yi = py[i], mi = mass[i], ri = rad[i];
+      let axi = 0, ayi = 0;
+      for (let j = i + 1; j < n; j++) {
+        if (!alive[j]) continue;
+        const dx = px[j] - xi, dy = py[j] - yi;
+        const soft = ri + rad[j];
+        const inv = 1 / Math.sqrt(dx * dx + dy * dy + 0.36 * soft * soft);
+        const inv3 = G * inv * inv * inv;
+        const mj = mass[j];
+        axi += dx * inv3 * mj; ayi += dy * inv3 * mj;
+        gx[j] -= dx * inv3 * mi; gy[j] -= dy * inv3 * mi;
+        pe -= G * mi * mj * inv;
+      }
+      gx[i] += axi; gy[i] += ayi;
+    }
+    return pe;
+  }
+
+  /* Sweep-and-prune over x keeps contact checks cheap even with very mixed particle sizes. */
+  function sortOrder(s) {
+    const { px, rad, order, left } = s;
+    const n = s.orderN;
+    for (let k = 0; k < n; k++) { const i = order[k]; left[i] = px[i] - rad[i] * 1.18; }
+    for (let k = 1; k < n; k++) {
+      const i = order[k], key = left[i];
+      let q = k - 1;
+      while (q >= 0 && left[order[q]] > key) { order[q + 1] = order[q]; q--; }
+      order[q + 1] = i;
+    }
+  }
+
+  function rebuildOrder(s) {
+    let c = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.order[c++] = i;
+    s.orderN = c;
+    const { px, rad } = s;
+    const arr = Array.from(s.order.subarray(0, c)).sort((a, b) => (px[a] - rad[a] * 1.18) - (px[b] - rad[b] * 1.18));
+    s.order.set(arr);
+  }
+
+  function contacts(s, dt, opt, hits) {
+    const { px, py, vx, vy, ax, ay, mass, rad, temp, body, mat, order, left } = s;
+    const n = s.orderN;
+    sortOrder(s);
+    const dampScale = 1.0 - opt.elasticity * 0.92;
+    const swallow = opt.swallow, nb = opt.nBodies;
+    let heat = 0;
+
+    for (let a = 0; a < n; a++) {
+      const i = order[a];
+      const xi = px[i], yi = py[i], ri = rad[i], bi = body[i], mti = mat[i];
+      const limit = xi + ri * 1.18;
+      for (let b = a + 1; b < n; b++) {
+        const j = order[b];
+        if (left[j] > limit) break;
+        const dy = py[j] - yi;
+        const dc = ri + rad[j], cut = dc * 1.18;
+        if (dy > cut || dy < -cut) continue;
+        const dx = px[j] - xi;
+        const r2 = dx * dx + dy * dy;
+        if (r2 >= cut * cut || r2 < 1e-10) continue;
+        const bj = body[j];
+        if (swallow !== null && bi !== bj && swallow[bi * nb + bj]) continue;
+
+        const r = Math.sqrt(r2), nx = dx / r, ny = dy / r;
+        const mi = mass[i], mj = mass[j], mtj = mat[j];
+        const mu = (mi * mj) / (mi + mj);
+        let fx = 0, fy = 0;
+
+        if (r < dc) {
+          const u = (dc - r) / dc;
+          let boost = 1;
+          const ti = temp[i], tj = temp[j];
+          if (ti > M_VAP[mti]) boost += 0.5 * M_VBOOST[mti] * Math.min(1, (ti - M_VAP[mti]) / M_VAP[mti]);
+          if (tj > M_VAP[mtj]) boost += 0.5 * M_VBOOST[mtj] * Math.min(1, (tj - M_VAP[mtj]) / M_VAP[mtj]);
+          const fRep = -K_REP * mu * (u + 4.2 * u * u) * boost;
+
+          const rvx = vx[j] - vx[i], rvy = vy[j] - vy[i];
+          const vn = rvx * nx + rvy * ny;               // < 0 means approaching
+          const vt = -rvx * ny + rvy * nx;
+          const damp = 0.5 * (M_DAMP[mti] + M_DAMP[mtj]) * dampScale;
+          const fDamp = (vn < 0 ? C_NORMAL * damp : C_NORMAL * damp * 0.18 * dampScale) * mu * vn;
+          const fTan = bi === bj ? 0 : C_SHEAR * damp * mu * vt;   // no self-friction, so planets keep spinning
+          const fN = fRep + fDamp;
+          fx = nx * fN - ny * fTan;
+          fy = ny * fN + nx * fTan;
+
+          // Kinetic energy removed by damping becomes heat
+          if (dt > 0 && vn < (bi === bj ? -0.5 : -0.1)) {
+            const dE = (fDamp * vn + Math.abs(fTan * vt) * 0.5) * dt;
+            if (dE > 0) {
+              heat += dE;
+              const k = HEAT_SHARE * dE * V0SQ / (mi + mj);      // same heat per kilogram on both sides
+              temp[i] = Math.min(40000, temp[i] + k / (M_CP[mti] * soak(temp[i])));
+              temp[j] = Math.min(40000, temp[j] + k / (M_CP[mtj] * soak(temp[j])));
+            }
+            if (bi !== bj && hits !== null) {
+              const sp = -vn, w = sp * mu;
+              hits.w += w; hits.x += (xi + px[j]) * 0.5 * w; hits.y += (yi + py[j]) * 0.5 * w;
+              hits.vx += (vx[i] + vx[j]) * 0.5 * w; hits.vy += (vy[i] + vy[j]) * 0.5 * w;
+              hits.nx += nx * w; hits.ny += ny * w;
+              if (sp > hits.speed) hits.speed = sp;
+              hits.mats |= (1 << mti) | (1 << mtj);
+              const key = bi < bj ? bi * 64 + bj : bj * 64 + bi;
+              if (!hits.pairs.has(key)) hits.pairs.add(key);
+            }
+          }
+        } else if (mti !== 4 && mtj !== 4) {
+          // Solid strength: disappears as the material melts
+          const coh = M_COH[mti] < M_COH[mtj] ? M_COH[mti] : M_COH[mtj];
+          if (coh > 0) {
+            const melt = M_MELT[mti] < M_MELT[mtj] ? M_MELT[mti] : M_MELT[mtj];
+            const t = (temp[i] + temp[j]) * 0.5;
+            if (t < melt) {
+              const solid = Math.min(1, 1 - (t - melt * 0.25) / (melt * 0.75));
+              const q = (cut - r) / (cut - dc);
+              const f = K_COH * coh * mu * Math.max(0, solid) * q * (1 - q) * 4;
+              fx = nx * f; fy = ny * f;
+            }
+          }
+        }
+
+        ax[i] += fx / mi; ay[i] += fy / mi;
+        ax[j] -= fx / mj; ay[j] -= fy / mj;
+      }
+    }
+    return heat;
+  }
+
+  /* ---------------- planet templates ---------------- */
+
+  const templateCache = new Map();
+
+  /* Builds a calm, settled planet once: ring lattice, then relaxed under its own gravity. */
+  function buildTemplate(type, massScale, detail) {
+    const key = `${type}|${massScale.toFixed(2)}|${detail}`;
+    if (templateCache.has(key)) return templateCache.get(key);
+    const def = BODIES[type];
+    const M = def.M * massScale;
+    const R = def.R * Math.cbrt(massScale);
+    const rings = Math.max(3, Math.round(def.rings * detail));
+    const dr = R / (rings + 0.45);
+
+    const pts = [{ ring: 0, j: 0, ang: 0 }];
+    const ringStart = [0];
+    for (let k = 1; k <= rings; k++) {
+      ringStart.push(pts.length);
+      const num = 6 * k, off = (k % 2) * (Math.PI / num);
+      for (let j = 0; j < num; j++) pts.push({ ring: k, j, ang: (j / num) * Math.PI * 2 + off });
+    }
+    const N = pts.length;
+
+    // Which layer each particle belongs to
+    const layerOf = pts.map(p => {
+      const x = p.ring / rings * 0.94;
+      for (let i = 0; i < def.layers.length; i++) if (x < def.layers[i].simTo) return i;
+      return def.layers.length - 1;
+    });
+    const count = def.layers.map((_, i) => layerOf.filter(l => l === i).length);
+    let weights = layerOf.map(l => def.massFrac[l] / count[l]);
+    const total = weights.reduce((a, b) => a + b, 0);
+    weights = weights.map(w => Math.max(0.6 / N, w / total));
+    const total2 = weights.reduce((a, b) => a + b, 0);
+
+    const s = createStore();
+    s.n = N;
+    for (let i = 0; i < N; i++) {
+      const p = pts[i];
+      s.px[i] = Math.cos(p.ang) * p.ring * dr;
+      s.py[i] = Math.sin(p.ang) * p.ring * dr;
+      s.mass[i] = M * weights[i] / total2;
+      s.mat[i] = def.layers[layerOf[i]].mat;
+      s.rad[i] = dr * 0.5;
+      s.temp[i] = 50;
+      s.alive[i] = 1;
+    }
+    rebuildOrder(s);
+
+    const opt = { elasticity: 0, swallow: null, nBodies: 1 };
+    const h = Math.min(0.008, 0.25 * Math.sqrt(dr / K_REP) * 6);
+    let scale = 1;
+    for (let it = 0; it < 3; it++) {
+      // "Quick-min" relaxation: keep momentum while it helps, stop dead when it overshoots
+      s.vx.fill(0, 0, N); s.vy.fill(0, 0, N);
+      for (let step = 0; step < 420; step++) {
+        gravity(s, 1);
+        s.ax.fill(0, 0, N); s.ay.fill(0, 0, N);
+        contacts(s, 0, opt, null);
+        let power = 0;
+        for (let i = 0; i < N; i++) power += s.vx[i] * (s.ax[i] + s.gx[i]) + s.vy[i] * (s.ay[i] + s.gy[i]);
+        const keep = power > 0 ? 0.995 : 0;
+        let worst = 0;
+        for (let i = 0; i < N; i++) {
+          s.vx[i] = s.vx[i] * keep + (s.ax[i] + s.gx[i]) * h;
+          s.vy[i] = s.vy[i] * keep + (s.ay[i] + s.gy[i]) * h;
+          s.px[i] += s.vx[i] * h; s.py[i] += s.vy[i] * h;
+          const v2 = s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i];
+          if (v2 > worst) worst = v2;
+        }
+        if (step > 40 && worst < 4e-6) break;
+      }
+      let mx = 0, my = 0, mm = 0;
+      for (let i = 0; i < N; i++) { mx += s.px[i] * s.mass[i]; my += s.py[i] * s.mass[i]; mm += s.mass[i]; }
+      mx /= mm; my /= mm;
+      let outer = 0;
+      for (let i = ringStart[rings]; i < N; i++) outer += Math.hypot(s.px[i] - mx, s.py[i] - my);
+      outer = outer / (6 * rings) + 0.45 * dr * scale;
+      const f = R / outer;
+      for (let i = 0; i < N; i++) {
+        s.px[i] = (s.px[i] - mx) * f; s.py[i] = (s.py[i] - my) * f;
+        if (it < 2) s.rad[i] *= f;
+      }
+      if (it < 2) scale *= f;
+    }
+
+    // Triangles between neighbouring rings, used to draw the planet surface
+    const tris = [];
+    for (let j = 0; j < 6; j++) tris.push(0, 1 + j, 1 + ((j + 1) % 6));
+    for (let k = 2; k <= rings; k++) {
+      const a0 = ringStart[k - 1], an = 6 * (k - 1), b0 = ringStart[k], bn = 6 * k;
+      let i = 0, j = 0;
+      // start the walk at the outer point closest in angle to the first inner point
+      let best = 0, bd = 9;
+      for (let q = 0; q < bn; q++) {
+        const d = Math.abs(Math.atan2(Math.sin(pts[b0 + q].ang - pts[a0].ang), Math.cos(pts[b0 + q].ang - pts[a0].ang)));
+        if (d < bd) { bd = d; best = q; }
+      }
+      const angA = q => pts[a0].ang + (q / an) * Math.PI * 2;
+      const angB = q => {
+        let v = pts[b0 + best].ang + (q / bn) * Math.PI * 2;
+        if (v - pts[a0].ang > Math.PI) v -= Math.PI * 2;
+        return v;
+      };
+      while (i < an || j < bn) {
+        const ia = a0 + (i % an), jb = b0 + ((best + j) % bn);
+        if (j < bn && (i >= an || angB(j + 1) <= angA(i + 1))) {
+          tris.push(ia, jb, b0 + ((best + j + 1) % bn));
+          j++;
+        } else {
+          tris.push(ia, jb, a0 + ((i + 1) % an));
+          i++;
+        }
+      }
+    }
+    const rest = new Float32Array(tris.length), area = new Float32Array(tris.length / 3);
+    for (let t = 0; t < tris.length; t += 3) {
+      const [p, q, r] = [tris[t], tris[t + 1], tris[t + 2]];
+      area[t / 3] = (s.px[q] - s.px[p]) * (s.py[r] - s.py[p]) - (s.py[q] - s.py[p]) * (s.px[r] - s.px[p]);
+    }
+    for (let t = 0; t < tris.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const p = tris[t + e], q = tris[t + ((e + 1) % 3)];
+        rest[t + e] = Math.hypot(s.px[p] - s.px[q], s.py[p] - s.py[q]);
+      }
+    }
+
+    const tpl = {
+      N, M, R, rings, dr: dr * scale, ringStart,
+      x: Float64Array.from(s.px.subarray(0, N)), y: Float64Array.from(s.py.subarray(0, N)),
+      mass: Float64Array.from(s.mass.subarray(0, N)), rad: Float64Array.from(s.rad.subarray(0, N)),
+      mat: Uint8Array.from(s.mat.subarray(0, N)), ring: Uint8Array.from(pts, p => p.ring),
+      tris: Int32Array.from(tris), rest, area
+    };
+    templateCache.set(key, tpl);
+    return tpl;
+  }
+
+  /* ---------------- collision maths ---------------- */
+
+  // Fraction of the two bodies that actually plough into each other (Kegerreis et al. 2020, eq. B1)
+  function interactingMass(Rt, Ri, Mt, Mi, b) {
+    const d = (Rt + Ri) * (1 - b);
+    const cap = R => { const h = Math.min(d, 2 * R); return (Math.PI / 3) * h * h * (3 * R - h); };
+    const Vt = (4 / 3) * Math.PI * Rt ** 3, Vi = (4 / 3) * Math.PI * Ri ** 3;
+    const rt = Mt / Vt, ri = Mi / Vi;
+    return (rt * cap(Rt) + ri * cap(Ri)) / (rt * Vt + ri * Vi);
+  }
+
+  // Fraction of the target's thin atmosphere blown away (Kegerreis et al. 2020)
+  function atmosphereLoss(target, impactor, b, vcOverVesc) {
+    const rhoT = target.M / target.R ** 3, rhoI = impactor.M / impactor.R ** 3;
+    const fm = interactingMass(target.R, impactor.R, target.M, impactor.M, b);
+    const x = vcOverVesc ** 2 * Math.sqrt(impactor.M / (impactor.M + target.M)) * Math.sqrt(rhoI / rhoT) * fm;
+    return Math.max(0, Math.min(1, 0.64 * Math.pow(x, 0.65)));
+  }
+
+  // "What will happen?" estimate before the bodies touch
+  function forecast(a, b, approachKms, angleDeg, G = 1) {
+    const big = a.M >= b.M ? a : b, small = big === a ? b : a;
+    const vescUnits = Math.sqrt(2 * Math.max(0, G) * (a.M + b.M) / (a.R + b.R));
+    const vesc = vescUnits * U.V0_KMS;
+    const vInf = approachKms * 2;
+    const vImp = Math.hypot(vInf, vesc);
+    const impact = Math.sin(angleDeg * Math.PI / 180);
+    const mu = a.M * b.M / (a.M + b.M) * U.M_EARTH_KG;
+    const energyJ = 0.5 * mu * (vImp * 1000) ** 2;
+    const ratio = energyJ / small.bindingJ;
+    const giant = big.kind !== 'rocky' && small.M < 0.1 * big.M;
+    let outcome, detail;
+    if (giant) {
+      outcome = 'SWALLOWED';
+      detail = `${small.name} plunges into ${big.name} and is vaporized inside it.`;
+    } else if (impact > big.R / (big.R + small.R) + 0.08 && vImp > vesc * 1.12) {
+      outcome = 'HIT AND RUN';
+      detail = 'A glancing blow: both survive, battered, and fly apart.';
+    } else if (ratio > 6 && impact < 0.5) {
+      outcome = 'SHATTER';
+      detail = `The impact carries ${ratio.toFixed(1)}× what it takes to tear ${small.name} apart.`;
+    } else if (impact > 0.45) {
+      outcome = 'DEBRIS DISK';
+      detail = 'An off-center hit that throws a ring of rubble into orbit.';
+    } else {
+      outcome = 'MERGER';
+      detail = big.kind === 'rocky' ? 'They fuse into one bigger molten world.' : 'Their gas and ice churn into one bigger planet.';
+    }
+    return { vImp, vesc, energyJ, ratio, outcome, detail, small, big };
+  }
+
+  /* ---------------- the simulation ---------------- */
+
+  function create(options = {}) {
+    const detail = options.detail || 1;
+    const s = createStore();
+    const sim = {
+      s, bodies: [], events: [],
+      settings: { gravity: 1, elasticity: 0.12 },
+      time: 0, ke: 0, pe: 0, heat: 0, peakTemp: 288, peakSpeedKms: 0,
+      impacted: false, rocheBreached: false, impact: null, minGap: Infinity, rocheRatio: Infinity,
+      plasma: { active: false, timer: 0, power: 1.8, doom: false },
+      holes: [],
+      delivered: { x: 0, y: 0 },   // momentum brought in from outside (cannons, weapons, new worlds)
+      detail, scale: 1
+    };
+    let touched = new Set();
+    let swallow = null;
+    let gravityAge = 0;
+    const tempBins = new Uint16Array(160);
+
+    const hits = { w: 0, x: 0, y: 0, vx: 0, vy: 0, nx: 0, ny: 0, speed: 0, mats: 0, pairs: null };
+    function resetHits() {
+      hits.w = hits.x = hits.y = hits.vx = hits.vy = hits.nx = hits.ny = hits.speed = 0;
+      hits.mats = 0; hits.pairs = touched;
+    }
+
+    function addBody(type, massScale, x, y, vx, vy, slot, spinSign = 1, label = null) {
+      const def = BODIES[type];
+      const tpl = buildTemplate(type, massScale, detail);
+      if (s.n + tpl.N > MAX) return null;
+      const id = sim.bodies.length;
+      const who = slot >= 0 ? SLOTS[slot] : ROGUE;
+      const start = s.n;
+      const spin = def.spin * spinSign;
+      for (let k = 0; k < tpl.N; k++) {
+        const i = s.n++;
+        const lx = tpl.x[k], ly = tpl.y[k];
+        s.px[i] = x + lx; s.py[i] = y + ly;
+        s.vx[i] = vx - spin * ly; s.vy[i] = vy + spin * lx;
+        s.ax[i] = s.ay[i] = s.gx[i] = s.gy[i] = 0;
+        s.mass[i] = tpl.mass[k]; s.rad[i] = tpl.rad[k];
+        s.temp[i] = s.base[i] = def.temp;
+        s.u[i] = lx / tpl.R; s.v[i] = ly / tpl.R;
+        s.body[i] = id; s.mat[i] = tpl.mat[k];
+        s.alive[i] = 1; s.boiled[i] = 0;
+        s.core[i] = tpl.ring[k] / tpl.rings < 0.45 ? 1 : 0;
+      }
+      const tris = Int32Array.from(tpl.tris, t => t + start);
+      const universe = label || who.universe;
+      const body = {
+        id, type, def, slot, massScale,
+        name: `${def.name}-${universe}`, universe, sub: who.sub, accent: who.accent, rgb: who.rgb,
+        M: tpl.M, R: tpl.R, startM: tpl.M, rings: tpl.rings,
+        start, end: s.n, outerStart: start + tpl.ringStart[tpl.rings],
+        tris, rest: tpl.rest, area: tpl.area, broken: new Uint8Array(tris.length / 3),
+        cx: x, cy: y, vx, vy, angle: 0, spinPhase: Math.random() * 6.28,
+        intact: 1, avgTemp: def.temp, atm: def.atmosphere ? 1 : 0, ringsLost: false,
+        destroyed: false, absorbed: false, absorbedMass: 0, trail: [], scars: []
+      };
+      sim.bodies.push(body);
+      return body;
+    }
+
+    function updateSwallow() {
+      const nb = sim.bodies.length;
+      let any = false;
+      const m = new Uint8Array(nb * nb);
+      for (const g of sim.bodies) {
+        if (g.def.kind === 'rocky' || g.destroyed) continue;
+        for (const small of sim.bodies) {
+          if (small === g || small.startM > 0.1 * g.startM) continue;
+          m[g.id * nb + small.id] = m[small.id * nb + g.id] = 1;
+          any = true;
+        }
+      }
+      swallow = any ? m : null;
+    }
+
+    function load(cfg) {
+      s.n = 0; s.orderN = 0;
+      sim.bodies = []; sim.events = [];
+      sim.time = 0; sim.heat = 0; sim.peakTemp = 288; sim.peakSpeedKms = 0;
+      sim.impacted = false; sim.rocheBreached = false; sim.impact = null;
+      sim.plasma.active = false; sim.plasma.doom = false; sim.plasma.timer = 0;
+      sim.holes = []; sim.delivered.x = 0; sim.delivered.y = 0;
+      touched = new Set();
+
+      const slots = cfg.slots, mode = cfg.mode;
+      const active = mode === 'double' ? [0, 1] : [0, 1, 2];
+      const radius = i => BODIES[slots[i].type].R * Math.cbrt(slots[i].massScale);
+      const radii = active.map(radius).sort((a, b) => b - a);
+      const S = Math.max(0.55, Math.pow((radii[0] + radii[1]) / 2, 0.92));
+      sim.scale = S;
+
+      const vm = cfg.approach / U.V0_KMS;
+      const ang = cfg.angle * Math.PI / 180;
+      const D = cfg.dist;
+      const rot = cfg.rotate || 0, cr = Math.cos(rot), sr = Math.sin(rot);
+      const put = (slot, x, y, vx, vy, spinSign) => addBody(
+        slots[slot].type, slots[slot].massScale,
+        x * cr - y * sr, x * sr + y * cr, vx * cr - vy * sr, vx * sr + vy * cr, slot, spinSign);
+
+      if (mode === 'double') {
+        const half = D * 0.65 * S;
+        const vx = Math.cos(ang) * vm, vy = Math.sin(ang) * vm;
+        put(0, -half, 0, vx, vy, 1);
+        put(1, half, 0, -vx, -vy, -1);
+      } else if (mode === 'binary') {
+        const mA = BODIES[slots[0].type].M * slots[0].massScale, mC = BODIES[slots[2].type].M * slots[2].massScale;
+        const sep = 1.6 * (radius(0) + radius(2));
+        const mBin = mA + mC;
+        const rA = sep * mC / mBin, rC = sep * mA / mBin;
+        const vOrb = Math.sqrt(sim.settings.gravity * mBin / sep);
+        const shift = -2.2 * S;
+        put(0, shift, -rA, vOrb * mC / mBin, 0, 1);
+        put(1, (D + 2.2) * S, Math.sin(ang) * 4.5 * S, -vm * 1.15, -Math.sin(ang) * vm * 0.35, -1);
+        put(2, shift, rC, -vOrb * mA / mBin, 0, 1);
+      } else if (mode === 'staggered') {
+        const d = D * 0.58 * S;
+        const vx = Math.cos(ang) * vm, vy = Math.sin(ang) * vm;
+        put(0, -d, 0.3 * S, vx, vy * 0.5, 1);
+        put(1, d, -0.3 * S, -vx, -vy * 0.5, -1);
+        const d3 = D * 0.72 * S + Math.max(2, cfg.stagger) * Math.max(1, S * 0.8);
+        const a3 = -Math.PI * 0.48;
+        const tx = -Math.cos(a3), ty = -Math.sin(a3);
+        const c = Math.cos(ang * 0.5), sn = Math.sin(ang * 0.5);
+        put(2, Math.cos(a3) * d3, Math.sin(a3) * d3,
+          (tx * c - ty * sn) * vm * 1.15, (ty * c + tx * sn) * vm * 1.15, 1);
+      } else {
+        const angles = [Math.PI * 0.833, Math.PI * 0.167, -Math.PI * 0.5];
+        for (let i = 0; i < 3; i++) {
+          const dist = D * 0.72 * S + (i === 2 ? cfg.stagger * Math.max(1, S * 0.8) : 0);
+          const a = angles[i];
+          const ix = -Math.cos(a), iy = -Math.sin(a);
+          put(i, Math.cos(a) * dist, Math.sin(a) * dist,
+            (ix * Math.cos(ang) - iy * Math.sin(ang)) * vm,
+            (ix * Math.sin(ang) + iy * Math.cos(ang)) * vm, i === 1 ? -1 : 1);
+        }
+      }
+
+      // Move to the centre-of-mass rest frame
+      let M = 0, x = 0, y = 0, px = 0, py = 0;
+      for (let i = 0; i < s.n; i++) {
+        const m = s.mass[i];
+        M += m; x += m * s.px[i]; y += m * s.py[i]; px += m * s.vx[i]; py += m * s.vy[i];
+      }
+      for (let i = 0; i < s.n; i++) {
+        s.px[i] -= x / M; s.py[i] -= y / M; s.vx[i] -= px / M; s.vy[i] -= py / M;
+      }
+      // Hand-aimed launches override the scenario's velocities
+      for (const b of sim.bodies) {
+        b.cx -= x / M; b.cy -= y / M; b.vx -= px / M; b.vy -= py / M;
+        const want = cfg.aims && cfg.aims[b.slot];
+        if (want) aim(b.id, want.vx, want.vy);
+      }
+      refresh();
+      track();
+    }
+
+    // Call after bodies are added or changed outside of step()
+    function refresh() {
+      updateSwallow();
+      rebuildOrder(s);
+      sim.pe = gravity(s, sim.settings.gravity);
+      s.ax.fill(0, 0, s.n); s.ay.fill(0, 0, s.n);
+      contacts(s, 0, { elasticity: sim.settings.elasticity, swallow, nBodies: sim.bodies.length }, null);
+    }
+
+    function externalForces(h) {
+      const p = sim.plasma;
+      if (!p.active && !p.doom) return;
+      let cx = 0, cy = 0, tm = 0;
+      for (const b of sim.bodies) {
+        if (b.destroyed || b.absorbed) continue;
+        cx += b.cx * b.M; cy += b.cy * b.M; tm += b.M;
+      }
+      if (tm <= 0) return;
+      cx /= tm; cy /= tm;
+      for (const b of sim.bodies) {
+        if (b.destroyed || b.absorbed) continue;
+        let dx = b.cx - cx, dy = b.cy - cy;
+        const d = Math.hypot(dx, dy) || 1;
+        dx /= d; dy /= d;
+        // Same thrust for every world, so F = ma: heavy planets barely move
+        const a = Math.min(12, p.power / b.M);
+        let tx = (dx * 0.85 - dy * 0.52) * a, ty = (dy * 0.85 + dx * 0.52) * a;
+        if (p.doom) {
+          const k = b.slot === 1 ? 2.1 : 0.45;
+          tx = -dx * a * k; ty = -dy * a * k;
+        }
+        for (let i = b.start; i < b.end; i++) {
+          s.ax[i] += tx; s.ay[i] += ty;
+          if (s.alive[i]) { sim.delivered.x += s.mass[i] * tx * h; sim.delivered.y += s.mass[i] * ty * h; }
+        }
+      }
+    }
+
+    // Black holes pull on every particle (and are pulled back equally) and swallow what gets close
+    function holeForces(half) {
+      let pe = 0, ate = false;
+      const G = sim.settings.gravity;
+      for (const q of sim.holes) {
+        q.ax = 0; q.ay = 0;
+        const soft = q.rc * q.rc * 0.6;
+        for (let i = 0; i < s.n; i++) {
+          if (!s.alive[i]) continue;
+          const dx = q.x - s.px[i], dy = q.y - s.py[i];
+          const r2 = dx * dx + dy * dy;
+          if (r2 < q.rc * q.rc) {
+            const m = s.mass[i];
+            // give it its pending half-kick first, so no momentum goes missing
+            const vx = s.vx[i] + (s.ax[i] + s.gx[i]) * half, vy = s.vy[i] + (s.ay[i] + s.gy[i]) * half;
+            q.vx = (q.vx * q.M + vx * m) / (q.M + m);
+            q.vy = (q.vy * q.M + vy * m) / (q.M + m);
+            q.M += m; q.eaten += m;
+            s.alive[i] = 0; ate = true;
+            if (sim.events.length < 60) sim.events.push({ type: 'eaten', x: s.px[i], y: s.py[i], hole: q, mat: s.mat[i] });
+            continue;
+          }
+          const inv = 1 / Math.sqrt(r2 + soft), f = G * inv * inv * inv;
+          if (r2 < 16 * q.rc * q.rc && s.temp[i] < 9000) s.temp[i] += 40;
+          s.ax[i] += dx * f * q.M; s.ay[i] += dy * f * q.M;
+          q.ax -= dx * f * s.mass[i]; q.ay -= dy * f * s.mass[i];
+          pe -= G * q.M * s.mass[i] * inv;
+        }
+      }
+      if (ate) { rebuildOrder(s); gravityAge = 1; }
+      sim.holePe = pe;
+    }
+
+    // mass in Earth masses. The capture radius is hugely exaggerated so you can see it feed.
+    function addHole(x, y, vx, vy, mass) {
+      const q = { x, y, vx, vy, ax: 0, ay: 0, M: mass, startM: mass, eaten: 0, rc: 0.025 + 0.075 * Math.cbrt(mass), trail: [] };
+      sim.holes.push(q);
+      sim.delivered.x += mass * vx; sim.delivered.y += mass * vy;
+      return q;
+    }
+
+    /* Deposit a weapon's energy at a point on a world.
+     * (x, y) = where it hits, (dx, dy) = unit vector pointing into the planet.
+     * speed = projectile speed in km/s (0 = pure explosion, no momentum). */
+    function strike(o) {
+      const b = sim.bodies[o.bodyId];
+      if (!b || b.absorbed) return null;
+      const E = o.energyJ / U.E0_J;
+      const binding = b.def.bindingJ * Math.pow(b.massScale, 5 / 3);
+      const ratio = o.energyJ / binding;
+      const sigma = b.R * Math.max(0.1, Math.min(1.2, 0.12 + 0.55 * Math.pow(ratio, 0.4)));
+      const cx = o.x + o.dx * sigma * 0.35, cy = o.y + o.dy * sigma * 0.35;
+      const hit = [];
+      let smw2 = 0, smw = 0;
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i]) continue;
+        const dx = s.px[i] - cx, dy = s.py[i] - cy, d2 = dx * dx + dy * dy;
+        if (d2 > 9 * sigma * sigma) continue;
+        const w = Math.exp(-d2 / (2 * sigma * sigma));
+        const d = Math.sqrt(d2) || 1;
+        hit.push([i, w, dx / d, dy / d]);
+        smw2 += s.mass[i] * w * w; smw += s.mass[i] * w;
+      }
+      if (!hit.length) return null;
+      const kinetic = o.speed > 0 ? 0.45 : 0.6;
+      const v0 = Math.sqrt(2 * kinetic * E / smw2);
+      let mx = 0, my = 0;
+      for (const [i, w, nx, ny] of hit) {
+        const k = Math.min(16, v0 * w);
+        const ix = s.mass[i] * nx * k, iy = s.mass[i] * ny * k;
+        s.vx[i] += nx * k; s.vy[i] += ny * k;
+        mx += ix; my += iy;
+        s.temp[i] = Math.min(40000, s.temp[i] + (1 - kinetic) * E * w * w * V0SQ / (smw2 * M_CP[s.mat[i]] * soak(s.temp[i])));
+      }
+      // The explosion alone cannot change total momentum: spread the recoil over the target
+      let tm = 0;
+      for (let i = b.start; i < b.end; i++) if (s.alive[i]) tm += s.mass[i];
+      if (tm > 0) for (let i = b.start; i < b.end; i++) if (s.alive[i]) { s.vx[i] -= mx / tm; s.vy[i] -= my / tm; }
+      if (o.speed > 0) {
+        const p = 2 * E / (o.speed / U.V0_KMS);     // projectile momentum m v = 2E / v
+        for (const [i, w] of hit) { s.vx[i] += o.dx * p * w / smw; s.vy[i] += o.dy * p * w / smw; }
+        sim.delivered.x += o.dx * p; sim.delivered.y += o.dy * p;
+      }
+      sim.heat += (1 - kinetic) * E;
+      if (b.atm > 0) b.atm *= Math.max(0, 1 - Math.min(1, 1.4 * Math.sqrt(ratio)));
+      if (ratio >= 0.9) b.destroyed = true;
+      addScar(b, o.x, o.y, 0.05 + 0.4 * Math.min(1, Math.pow(ratio, 0.25)));
+      sim.peakTemp = Math.max(sim.peakTemp, Math.min(40000, 2000 + 30000 * Math.min(1, ratio)));
+      return { body: b, ratio, energyJ: o.energyJ, binding };
+    }
+
+    // Total momentum bookkeeping, in units of (Earth mass × 7.91 km/s)
+    function momentum() {
+      let x = 0, y = 0;
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i]) continue;
+        x += s.mass[i] * s.vx[i]; y += s.mass[i] * s.vy[i];
+      }
+      for (const q of sim.holes) { x += q.M * q.vx; y += q.M * q.vy; }
+      return { x, y, dx: sim.delivered.x, dy: sim.delivered.y, cx: x - sim.delivered.x, cy: y - sim.delivered.y };
+    }
+
+    function addScar(g, x, y, size) {
+      const dx = x - g.cx, dy = y - g.cy, c = Math.cos(-g.angle), sn = Math.sin(-g.angle);
+      let u = (dx * c - dy * sn) / g.R, v = (dx * sn + dy * c) / g.R;
+      const len = Math.hypot(u, v);
+      if (len > 0.9) { u *= 0.9 / len; v *= 0.9 / len; }
+      g.scars.push({ u, v, t: sim.time, size: Math.min(0.5, Math.max(0.05, size)) });
+      if (g.scars.length > 8) g.scars.shift();
+    }
+
+    // A small body inside a giant: atmospheric drag, fireball, then absorbed
+    function plunge(dt) {
+      if (swallow === null) return;
+      const nb = sim.bodies.length;
+      for (const g of sim.bodies) {
+        if (g.def.kind === 'rocky') continue;
+        g.cx += g.vx * dt; g.cy += g.vy * dt;
+        let ix = 0, iy = 0, absorbedAny = false;
+        for (const b of sim.bodies) {
+          if (!swallow[g.id * nb + b.id]) continue;
+          for (let i = b.start; i < b.end; i++) {
+            if (!s.alive[i]) continue;
+            const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= g.R * g.R) continue;
+            const d = Math.sqrt(d2), depth = 1 - d / g.R;
+            const rvx = s.vx[i] - g.vx, rvy = s.vy[i] - g.vy;
+            const speed2 = rvx * rvx + rvy * rvy;
+            const keep = Math.exp(-(0.8 + 9 * depth) * dt);
+            const dvx = rvx * (keep - 1), dvy = rvy * (keep - 1);
+            s.vx[i] += dvx; s.vy[i] += dvy;
+            ix -= dvx * s.mass[i]; iy -= dvy * s.mass[i];
+            const lost = 0.5 * s.mass[i] * speed2 * (1 - keep * keep);
+            sim.heat += lost;
+            s.temp[i] = Math.min(40000, s.temp[i] + 0.5 * lost * V0SQ / (s.mass[i] * M_CP[s.mat[i]] * soak(s.temp[i])));
+            const sp = Math.sqrt(speed2);
+            if (sp > 0.25) {
+              hits.w += sp * s.mass[i]; hits.x += s.px[i] * sp * s.mass[i]; hits.y += s.py[i] * sp * s.mass[i];
+              hits.vx += g.vx * sp * s.mass[i]; hits.vy += g.vy * sp * s.mass[i];
+              hits.nx += dx / (d || 1) * sp * s.mass[i]; hits.ny += dy / (d || 1) * sp * s.mass[i];
+              if (sp > hits.speed) hits.speed = sp;
+              hits.mats |= (1 << s.mat[i]) | 16;
+              touched.add(b.id < g.id ? b.id * 64 + g.id : g.id * 64 + b.id);
+            }
+            if (depth > 0.24 || (depth > 0.07 && speed2 < 0.5)) {
+              absorbedAny = true;
+              absorb(g, b, i, sp, dx / (d || 1), dy / (d || 1));
+            }
+          }
+        }
+        if (ix !== 0 || iy !== 0) {
+          let gm = 0;
+          for (let i = g.start; i < g.end; i++) if (s.alive[i]) gm += s.mass[i];
+          if (gm > 0) for (let i = g.start; i < g.end; i++) { s.vx[i] += ix / gm; s.vy[i] += iy / gm; }
+        }
+        if (absorbedAny) rebuildOrder(s);
+      }
+    }
+
+    function absorb(g, b, i, speed, nx, ny) {
+      let best = -1, bd = Infinity;
+      for (let k = g.start; k < g.end; k++) {
+        if (!s.alive[k]) continue;
+        const dx = s.px[k] - s.px[i], dy = s.py[k] - s.py[i], d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = k; }
+      }
+      if (best < 0) return;
+      const m = s.mass[i], mk = s.mass[best];
+      s.vx[best] = (s.vx[best] * mk + s.vx[i] * m) / (mk + m);
+      s.vy[best] = (s.vy[best] * mk + s.vy[i] * m) / (mk + m);
+      s.mass[best] = mk + m;
+      s.temp[best] = Math.min(9000, s.temp[best] + 500 + speed * 500);
+      // The blast pushes nearby gas outward: a real ripple through the planet
+      const kick = Math.min(0.5, 0.12 * speed * Math.sqrt(m / mk));
+      const reach = g.R * 0.3;
+      let rx = 0, ry = 0, rm = 0;
+      for (let k = g.start; k < g.end; k++) {
+        if (!s.alive[k]) continue;
+        rm += s.mass[k];
+        const dx = s.px[k] - s.px[i], dy = s.py[k] - s.py[i], d = Math.hypot(dx, dy);
+        if (d > 0.01 && d < reach) {
+          const f = kick * (1 - d / reach);
+          s.vx[k] += dx / d * f; s.vy[k] += dy / d * f;
+          rx += s.mass[k] * dx / d * f; ry += s.mass[k] * dy / d * f;
+        }
+      }
+      if (rm > 0) for (let k = g.start; k < g.end; k++) { s.vx[k] -= rx / rm; s.vy[k] -= ry / rm; }
+      s.alive[i] = 0;
+      g.absorbedMass += m; g.M += m; b.M = Math.max(0, b.M - m);
+      addScar(g, s.px[i] + nx * g.R * 0.08, s.py[i] + ny * g.R * 0.08, 0.05 + 2.2 * Math.sqrt(m / g.M));
+      if (sim.events.length < 60) {
+        sim.events.push({ type: 'absorb', x: s.px[i], y: s.py[i], vx: g.vx, vy: g.vy, nx, ny, speed, mat: s.mat[i], temp: s.temp[i] });
+      }
+      let left = 0;
+      for (let k = b.start; k < b.end; k++) left += s.alive[k];
+      if (left === 0 && !b.absorbed) {
+        b.absorbed = true;
+        sim.events.push({ type: 'swallowed', body: b, into: g });
+      }
+    }
+
+    /* Advance by up to `want` time units. Returns the time actually simulated
+     * (less than `want` when very fast impacts need tiny steps). */
+    function step(want, maxSub = 14) {
+      if (s.n === 0 || want <= 0) return 0;
+      let mx = 0, my = 0, mm = 0;
+      for (const b of sim.bodies) { mx += b.vx * b.M; my += b.vy * b.M; mm += b.M; }
+      mx /= mm || 1; my /= mm || 1;
+      let vmax = 0.5, rmin = 1;
+      for (let i = 0; i < s.n; i += 3) {
+        if (!s.alive[i]) continue;
+        const dx = s.vx[i] - mx, dy = s.vy[i] - my, v2 = dx * dx + dy * dy;
+        if (v2 > vmax * vmax && v2 < 900) vmax = Math.sqrt(v2);
+        if (s.rad[i] < rmin) rmin = s.rad[i];
+      }
+      const hStable = Math.max(0.0012, Math.min(0.008, 0.55 * rmin / vmax, 2.4 * Math.sqrt(rmin / K_REP)));
+      let sub = Math.max(1, Math.ceil(want / hStable));
+      let total = want;
+      if (sub > maxSub) { sub = maxSub; total = sub * hStable; }
+      const h = total / sub, half = h * 0.5;
+      const G = sim.settings.gravity;
+      const opt = { elasticity: sim.settings.elasticity, swallow, nBodies: sim.bodies.length };
+      resetHits();
+      const { px, py, vx, vy, ax, ay, gx, gy, alive } = s;
+
+      for (let k = 0; k < sub; k++) {
+        const n = s.n;
+        for (let i = 0; i < n; i++) {
+          if (!alive[i]) continue;
+          vx[i] += (ax[i] + gx[i]) * half; vy[i] += (ay[i] + gy[i]) * half;
+          px[i] += vx[i] * h; py[i] += vy[i] * h;
+        }
+        for (const q of sim.holes) {
+          q.vx += q.ax * half; q.vy += q.ay * half;
+          q.x += q.vx * h; q.y += q.vy * h;
+        }
+        gravityAge += h;
+        if (gravityAge >= 0.012) { sim.pe = gravity(s, G); gravityAge = 0; }
+        ax.fill(0, 0, n); ay.fill(0, 0, n);
+        sim.heat += contacts(s, h, opt, hits);
+        externalForces(h);
+        plunge(h);
+        if (sim.holes.length) {
+          holeForces(half);
+          for (const q of sim.holes) { q.vx += q.ax * half; q.vy += q.ay * half; }
+        }
+        for (let i = 0; i < n; i++) {
+          if (!alive[i]) continue;
+          vx[i] += (ax[i] + gx[i]) * half; vy[i] += (ay[i] + gy[i]) * half;
+        }
+      }
+      sim.time += total;
+
+      // Cooling, boiling, kinetic energy
+      let ke = 0, boils = 0, live = 0;
+      tempBins.fill(0);
+      for (let i = 0; i < s.n; i++) {
+        if (!alive[i]) continue;
+        ke += 0.5 * s.mass[i] * (vx[i] * vx[i] + vy[i] * vy[i]);
+        let t = s.temp[i];
+        const ex = t - s.base[i];
+        if (ex > 1) { t -= Math.min(ex, (0.03 * ex + 3e-6 * ex * ex) * total); s.temp[i] = t; }
+        tempBins[Math.min(159, t / 250 | 0)]++; live++;
+        if (!s.boiled[i] && t > M_VAP[s.mat[i]]) {
+          s.boiled[i] = 1;
+          if (boils++ < 12) sim.events.push({ type: 'vapor', x: px[i], y: py[i], vx: vx[i], vy: vy[i], mat: s.mat[i], r: s.rad[i] });
+        }
+      }
+      for (const q of sim.holes) {
+        ke += 0.5 * q.M * (q.vx * q.vx + q.vy * q.vy);
+        const last = q.trail[q.trail.length - 1];
+        if (!last || Math.hypot(q.x - last.x, q.y - last.y) > 0.2) { q.trail.push({ x: q.x, y: q.y }); if (q.trail.length > 60) q.trail.shift(); }
+      }
+      sim.ke = ke;
+      let bin = 159;
+      for (let seen = 0; bin > 0; bin--) { seen += tempBins[bin]; if (seen > live * 0.01) break; }
+      if (bin * 250 > sim.peakTemp) sim.peakTemp = bin * 250;
+
+      const p = sim.plasma;
+      if (p.active || p.doom) {
+        p.timer -= total;
+        if (p.timer <= 0) { p.active = false; p.doom = false; }
+      }
+
+      track(total);
+      reportHits();
+      return total;
+    }
+
+    function reportHits() {
+      if (hits.w <= 0) return;
+      const w = hits.w;
+      sim.events.push({
+        type: 'hit', x: hits.x / w, y: hits.y / w, vx: hits.vx / w, vy: hits.vy / w,
+        nx: hits.nx / w, ny: hits.ny / w, speed: hits.speed, mats: hits.mats, weight: w
+      });
+    }
+
+    function onFirstContact(a, b) {
+      const dx = b.cx - a.cx, dy = b.cy - a.cy, dvx = b.vx - a.vx, dvy = b.vy - a.vy;
+      const d = Math.hypot(dx, dy) || 1, v = Math.hypot(dvx, dvy) || 1e-6;
+      const impact = Math.min(1, Math.abs(dx * dvy - dy * dvx) / (d * v));
+      const vesc = Math.sqrt(2 * Math.max(0.01, sim.settings.gravity) * (a.M + b.M) / (a.R + b.R));
+      const mu = a.M * b.M / (a.M + b.M) * U.M_EARTH_KG;
+      const energyJ = 0.5 * mu * (v * U.V0_KMS * 1000) ** 2;
+      const small = a.startM < b.startM ? a : b;
+      const info = {
+        a, b, vKms: v * U.V0_KMS, vOverVesc: v / vesc, impact, energyJ,
+        small, bindingRatio: energyJ / (small.def.bindingJ * Math.pow(small.massScale, 5 / 3)), atmLoss: []
+      };
+      for (const [t, i] of [[a, b], [b, a]]) {
+        if (!t.def.atmosphere || !t.def.atmosphere.strippable || t.atm <= 0) continue;
+        const x = atmosphereLoss(t, i, impact, v / vesc);
+        t.atm *= 1 - x;
+        info.atmLoss.push({ body: t, x });
+      }
+      if (!sim.impact) sim.impact = info;
+      sim.impacted = true;
+      sim.events.push({ type: 'contact', info });
+    }
+
+    let reported = new Set();
+    function track(dt = 0) {
+      const { px, py, vx, vy, mass, alive, core, temp, body: owner } = s;
+      if (sim.time === 0) reported = new Set();
+      for (const b of sim.bodies) {
+        let sumT = 0, count = 0, M = 0, x = 0, y = 0, wx = 0, wy = 0, c = 0;
+        for (let i = b.start; i < b.end; i++) {
+          if (!alive[i]) continue;
+          count++; sumT += temp[i]; M += mass[i];
+          if (core[i]) { x += px[i]; y += py[i]; c++; }
+        }
+        if (count === 0) { b.intact = 0; b.M = 0; continue; }
+        // Follow the main clump: start where it should be now, then settle onto nearby particles
+        let gx = b.cx + b.vx * dt, gy = b.cy + b.vy * dt;
+        if (dt === 0 && c > 0) { gx = x / c; gy = y / c; }
+        const win = (b.R * 1.1) ** 2;
+        for (let it = 0; it < 3; it++) {
+          let sx = 0, sy = 0, sm = 0; wx = 0; wy = 0;
+          for (let i = b.start; i < b.end; i++) {
+            if (!alive[i]) continue;
+            const dx = px[i] - gx, dy = py[i] - gy;
+            if (dx * dx + dy * dy > win) continue;
+            const m = mass[i];
+            sx += px[i] * m; sy += py[i] * m; wx += vx[i] * m; wy += vy[i] * m; sm += m;
+          }
+          if (sm <= 0) {          // lost it: jump to the first surviving particle
+            for (let i = b.start; i < b.end; i++) if (alive[i]) { gx = px[i]; gy = py[i]; break; }
+            continue;
+          }
+          gx = sx / sm; gy = sy / sm; b.vx = wx / sm; b.vy = wy / sm;
+        }
+        b.cx = gx; b.cy = gy;
+        b.M = M;
+        b.avgTemp = sumT / count;
+        const r2 = (b.R * 1.4) ** 2;
+        let inside = 0, cross = 0, dot = 0;
+        for (let i = b.start; i < b.end; i++) {
+          if (!alive[i]) continue;
+          const dx = px[i] - b.cx, dy = py[i] - b.cy;
+          if (dx * dx + dy * dy <= r2) inside++;
+          if (core[i]) {
+            cross += s.u[i] * dy - s.v[i] * dx;
+            dot += s.u[i] * dx + s.v[i] * dy;
+          }
+        }
+        b.intact = inside / (b.end - b.start);
+        if (dot !== 0 || cross !== 0) b.angle = Math.atan2(cross, dot);
+        b.spinPhase += dt * b.def.spin * 1.4;
+
+        // Break surface triangles that have been stretched apart
+        const t = b.tris, rest = b.rest;
+        for (let k = 0, f = 0; k < t.length; k += 3, f++) {
+          if (b.broken[f]) continue;
+          const p = t[k], q = t[k + 1], r = t[k + 2];
+          if (!alive[p] || !alive[q] || !alive[r]) { b.broken[f] = 1; continue; }
+          // torn, crushed flat, folded over or melted: it is no longer a piece of surface
+          const lim = 1.65;
+          const area = (px[q] - px[p]) * (py[r] - py[p]) - (py[q] - py[p]) * (px[r] - px[p]);
+          const squash = area / b.area[f];
+          if (squash < 0.4 || squash > 2.2 || s.temp[p] + s.temp[q] + s.temp[r] > 24000 ||
+              Math.hypot(px[p] - px[q], py[p] - py[q]) > rest[k] * lim ||
+              Math.hypot(px[q] - px[r], py[q] - py[r]) > rest[k + 1] * lim ||
+              Math.hypot(px[r] - px[p], py[r] - py[p]) > rest[k + 2] * lim) b.broken[f] = 1;
+        }
+
+        const last = b.trail[b.trail.length - 1];
+        if (dt > 0 && !b.destroyed && (!last || Math.hypot(b.cx - last.x, b.cy - last.y) > 0.14 * Math.max(1, sim.scale * 0.6))) {
+          b.trail.push({ x: b.cx, y: b.cy });
+          if (b.trail.length > 150) b.trail.shift();
+        }
+      }
+
+      let gap = Infinity, roche = Infinity, speed = 0;
+      const list = sim.bodies;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.destroyed || a.absorbed) continue;
+        for (let j = i + 1; j < list.length; j++) {
+          const b = list[j];
+          if (b.destroyed || b.absorbed) continue;
+          const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+          gap = Math.min(gap, d - a.R - b.R);
+          speed = Math.max(speed, Math.hypot(a.vx - b.vx, a.vy - b.vy) * U.V0_KMS);
+          const big = a.M >= b.M ? a : b, small = big === a ? b : a;
+          const dr = ROCHE_FACTOR * big.R * Math.cbrt((big.def.density) / (small.def.density));
+          roche = Math.min(roche, d / Math.max(dr, a.R + b.R));
+        }
+      }
+      sim.minGap = gap;
+      sim.rocheRatio = roche;
+      if (speed > sim.peakSpeedKms) sim.peakSpeedKms = speed;
+      if (!sim.rocheBreached && roche <= 1 && sim.time > 0) {
+        sim.rocheBreached = true;
+        sim.events.push({ type: 'roche' });
+      }
+      for (const key of touched) {
+        if (reported.has(key)) continue;
+        reported.add(key);
+        const a = list[Math.floor(key / 64)], b = list[key % 64];
+        if (a && b) onFirstContact(a, b);
+      }
+    }
+
+    /* Where did all the material end up? */
+    function fate() {
+      const { px, py, vx, vy, mass, alive, n } = s;
+      let total = 0;
+      for (let i = 0; i < n; i++) if (alive[i]) total += mass[i];
+      if (!sim.impacted || total <= 0) return { merged: 100, orbit: 0, escaped: 0, total, core: total, coreR: 0 };
+      let big = null;
+      for (const b of sim.bodies) if (!b.destroyed && !b.absorbed && (!big || b.M > big.M)) big = b;
+      if (!big) return { merged: 0, orbit: 0, escaped: 100, total, core: 0, coreR: 0 };
+      let cx = big.cx, cy = big.cy, cvx = big.vx, cvy = big.vy, Mc = big.M, Rz = big.R * 1.45;
+      for (let it = 0; it < 3; it++) {
+        let m = 0, x = 0, y = 0, u = 0, v = 0;
+        for (let i = 0; i < n; i++) {
+          if (!alive[i]) continue;
+          const dx = px[i] - cx, dy = py[i] - cy;
+          if (dx * dx + dy * dy > Rz * Rz) continue;
+          m += mass[i]; x += mass[i] * px[i]; y += mass[i] * py[i]; u += mass[i] * vx[i]; v += mass[i] * vy[i];
+        }
+        if (m <= 0) break;
+        cx = x / m; cy = y / m; cvx = u / m; cvy = v / m; Mc = m;
+        Rz = big.R * 1.45 * Math.cbrt(Math.max(1, m / big.M));
+      }
+      let merged = 0, orbit = 0, escaped = 0;
+      for (let i = 0; i < n; i++) {
+        if (!alive[i]) continue;
+        const d = Math.hypot(px[i] - cx, py[i] - cy);
+        const dvx = vx[i] - cvx, dvy = vy[i] - cvy;
+        const e = 0.5 * (dvx * dvx + dvy * dvy) - sim.settings.gravity * Mc / Math.max(0.3, d);
+        if (d <= Rz) merged += mass[i];
+        else if (e < 0) orbit += mass[i];
+        else escaped += mass[i];
+      }
+      const mp = Math.round(100 * merged / total), op = Math.round(100 * orbit / total);
+      return { merged: mp, orbit: op, escaped: Math.max(0, 100 - mp - op), total, core: merged, coreR: Rz };
+    }
+
+    function detonate(id) {
+      const b = sim.bodies[id];
+      if (!b || b.destroyed || b.absorbed) return null;
+      b.destroyed = true; b.atm = 0;
+      const vesc = Math.sqrt(2 * Math.max(0.3, sim.settings.gravity) * b.M / b.R);
+      for (let i = b.start; i < b.end; i++) {
+        if (!s.alive[i]) continue;
+        const dx = s.px[i] - b.cx, dy = s.py[i] - b.cy, r = Math.hypot(dx, dy) || 0.01;
+        const f = vesc * 2.0 * (0.65 + 0.75 * r / b.R + Math.random() * 0.35);
+        s.vx[i] += dx / r * f; s.vy[i] += dy / r * f;
+        s.temp[i] = 9000 + Math.random() * 9000;
+      }
+      let tm = 0, mx = 0, my = 0, ux = 0, uy = 0;
+      for (let i = b.start; i < b.end; i++) {
+        if (!s.alive[i]) continue;
+        tm += s.mass[i]; mx += s.mass[i] * s.vx[i]; my += s.mass[i] * s.vy[i];
+      }
+      ux = mx / tm - b.vx; uy = my / tm - b.vy;
+      for (let i = b.start; i < b.end; i++) if (s.alive[i]) { s.vx[i] -= ux; s.vy[i] -= uy; }
+      b.broken.fill(1);
+      sim.heat += b.def.bindingJ * Math.pow(b.massScale, 5 / 3) / U.E0_J;
+      sim.peakTemp = Math.max(sim.peakTemp, 18000);
+      sim.events.push({ type: 'detonate', body: b, x: b.cx, y: b.cy });
+      return b;
+    }
+
+    function fire(doom) {
+      const p = sim.plasma;
+      p.active = !doom; p.doom = doom;
+      p.timer = doom ? 1.8 : 1.6;
+    }
+
+    function spawn(type, x, y, vx, vy) {
+      const b = addBody(type, 1, x, y, vx, vy, -1, 1, `X${sim.bodies.length + 1}`);
+      if (b) { sim.delivered.x += b.M * vx; sim.delivered.y += b.M * vy; refresh(); }
+      return b;
+    }
+
+    function aim(id, vx, vy) {
+      const b = sim.bodies[id];
+      if (!b || b.destroyed) return;
+      const dvx = vx - b.vx, dvy = vy - b.vy;
+      for (let i = b.start; i < b.end; i++) {
+        s.vx[i] += dvx; s.vy[i] += dvy;
+        if (sim.time > 0 && s.alive[i]) { sim.delivered.x += s.mass[i] * dvx; sim.delivered.y += s.mass[i] * dvy; }
+      }
+      b.vx = vx; b.vy = vy;
+    }
+
+    Object.assign(sim, { load, step, fate, detonate, fire, spawn, aim, refresh, strike, addHole, momentum });
+    return sim;
+  }
+
+  Lab.sim = { create, forecast, atmosphereLoss, buildTemplate, ROCHE_FACTOR, MAX };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

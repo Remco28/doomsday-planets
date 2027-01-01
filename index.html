@@ -3,3473 +3,1014 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DOOMSDAY // Three-Earth Incursion Physics Sandbox</title>
+<title>DOOMSDAY // Incursion Lab — Planet Collision Sandbox</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='13' cy='17' r='11' fill='%2338bdf8'/><circle cx='22' cy='12' r='8' fill='%23f43f5e'/></svg>">
 <style>
   :root {
-    --bg: #05070d;
-    --panel: rgba(10, 15, 28, 0.84);
-    --panel-solid: #0b1020;
-    --border: rgba(100, 180, 255, 0.22);
-    --border-hot: rgba(255, 82, 102, 0.55);
+    --panel: rgba(9, 13, 26, 0.80);
+    --border: rgba(120, 180, 255, 0.18);
     --text: #e6eefc;
     --muted: #8ea2c7;
     --accent: #38bdf8;
-    --accent-2: #a78bfa;
+    --violet: #a78bfa;
     --danger: #ff4d6d;
     --doom: #22c55e;
     --warn: #f59e0b;
-    --e616: #38bdf8;
-    --e828: #f59e0b;
-    --e10005: #f43f5e;
-    --radius: 12px;
+    --radius: 14px;
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   }
-
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    width: 100%; height: 100%;
-    overflow: hidden;
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font);
-    user-select: none;
-    -webkit-user-select: none;
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #03050b; color: var(--text); font-family: var(--font); user-select: none; -webkit-user-select: none; }
+  canvas#gl, canvas#overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  canvas#overlay { cursor: grab; touch-action: none; }
+  button { font-family: inherit; color: inherit; cursor: pointer; }
+  a { color: var(--accent); }
+
+  .glass {
+    background: linear-gradient(160deg, rgba(22, 30, 54, 0.82), var(--panel) 45%);
+    backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   }
 
-  #simCanvas {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-    cursor: grab;
-  }
-  #simCanvas:active { cursor: grabbing; }
-  #simCanvas.sling-mode { cursor: crosshair; }
-
-  /* Top Telemetry Bar */
-  .topbar {
-    position: fixed;
-    top: 12px;
-    left: 12px;
-    right: 12px;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    pointer-events: none;
-  }
+  /* top bar */
+  .topbar { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
   .topbar > * { pointer-events: auto; }
-
-  .brand-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: var(--panel);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 8px 14px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-  }
-  .brand-badge {
-    width: 34px; height: 34px;
-    border-radius: 9px;
-    background: radial-gradient(circle at 30% 30%, #ff4d6d, #7c1d3d 65%, #1d0814);
-    border: 1px solid rgba(255, 100, 130, 0.6);
-    display: grid;
-    place-items: center;
-    font-weight: 900;
-    font-size: 14px;
-    letter-spacing: 0.5px;
-    box-shadow: 0 0 18px rgba(255, 77, 109, 0.45);
-  }
-  .brand-title {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 1.2px;
-    text-transform: uppercase;
-  }
-  .brand-sub {
-    font-size: 11px;
-    color: var(--muted);
-    margin-top: 1px;
-  }
-
-  .telemetry-strip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--panel);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 6px 12px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .stat {
-    padding: 2px 10px;
-    border-right: 1px solid rgba(255,255,255,0.08);
-    min-width: 92px;
-  }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 8px 14px; }
+  .brand-badge { width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #ffd0b0, #ff4d6d 35%, #6b1238 70%, #14040e); box-shadow: 0 0 20px rgba(255, 77, 109, 0.6); }
+  .brand-title { font-size: 13px; font-weight: 800; letter-spacing: 1.4px; white-space: nowrap; }
+  .brand-sub { font-size: 11px; color: var(--muted); margin-top: 1px; white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  .telemetry { display: flex; padding: 6px 6px; }
+  .stat { padding: 2px 11px; border-right: 1px solid rgba(255,255,255,0.08); min-width: 86px; }
   .stat:last-child { border-right: none; }
-  .stat-label {
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.9px;
-    color: var(--muted);
-  }
-  .stat-val {
-    font-family: var(--mono);
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--text);
-    margin-top: 1px;
-  }
-  .stat-val.hot { color: var(--danger); }
-  .stat-val.warn { color: var(--warn); }
-  .stat-val.cool { color: var(--accent); }
-  .stat-val.doom { color: var(--doom); }
+  .k { font-size: 9px; text-transform: uppercase; letter-spacing: 0.9px; color: var(--muted); white-space: nowrap; }
+  .v { font-family: var(--mono); font-size: 13px; font-weight: 700; margin-top: 2px; white-space: nowrap; }
+  .hot { color: var(--danger); } .warn { color: var(--warn); } .cool { color: var(--accent); }
+  .top-actions { display: flex; gap: 6px; }
+  .icon-btn { padding: 9px 12px; font-size: 12px; font-weight: 700; text-decoration: none; color: var(--text); white-space: nowrap; border-radius: 11px; }
+  .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .icon-btn.on { border-color: var(--accent); background: rgba(56, 189, 248, 0.22); }
 
-  .top-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .icon-btn {
-    background: var(--panel);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 10px;
-    padding: 8px 12px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.16s ease;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  }
-  .icon-btn:hover {
-    border-color: var(--accent);
-    background: rgba(20, 32, 58, 0.92);
-    transform: translateY(-1px);
-  }
-  .icon-btn.active {
-    border-color: var(--accent);
-    background: rgba(56, 189, 248, 0.22);
-    color: #fff;
-  }
-  .icon-btn.danger-btn:hover {
-    border-color: var(--danger);
-    background: rgba(255, 77, 109, 0.2);
-  }
+  /* sidebar */
+  .sidebar { position: fixed; top: 72px; left: 12px; bottom: 12px; width: 324px; z-index: 18; display: flex; flex-direction: column; overflow: hidden; transition: transform .25s cubic-bezier(.22,1,.36,1), opacity .2s; }
+  .sidebar.collapsed { transform: translateX(-345px); opacity: 0; pointer-events: none; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.25); }
+  .tab { padding: 11px 2px; background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .7px; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(56,189,248,0.09); }
+  .side-body { flex: 1; overflow-y: auto; padding: 12px; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.3) transparent; }
+  .pane { display: none; } .pane.active { display: block; }
+  .title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 14px 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  .title:first-child { margin-top: 2px; }
 
-  /* Left Scenario & Physics Controls Panel */
-  .sidebar {
-    position: fixed;
-    top: 72px;
-    left: 12px;
-    bottom: 12px;
-    width: 312px;
-    z-index: 18;
-    background: var(--panel);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-  }
-  .sidebar.collapsed {
-    transform: translateX(-330px);
-    opacity: 0;
-    pointer-events: none;
-  }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; background: rgba(0,0,0,0.32); padding: 3px; border-radius: 10px; }
+  .seg button { border: none; background: none; color: var(--muted); font-size: 11px; font-weight: 700; padding: 7px 4px; border-radius: 8px; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: linear-gradient(135deg, #0284c7, #4f46e5); color: #fff; }
 
-  .sidebar-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    border-bottom: 1px solid rgba(255,255,255,0.08);
-    background: rgba(0,0,0,0.22);
-  }
-  .tab-btn {
-    padding: 10px 6px;
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.7px;
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-    transition: all 0.15s;
-  }
-  .tab-btn:hover { color: var(--text); }
-  .tab-btn.active {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-    background: rgba(56, 189, 248, 0.08);
-  }
+  .slots { display: flex; flex-direction: column; gap: 6px; }
+  .slot { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 10px; text-align: left; padding: 6px 10px 6px 6px; border-radius: 11px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); }
+  .slot canvas { width: 46px; height: 46px; display: block; }
+  .slot b { font-size: 12.5px; display: block; }
+  .slot small { font-size: 10px; color: var(--muted); }
+  .slot .tag { font-family: var(--mono); font-size: 10px; font-weight: 800; }
+  .slot.sel { background: rgba(255,255,255,0.08); border-color: var(--c); box-shadow: inset 3px 0 0 var(--c); }
+  .slot.off { opacity: .35; }
+  .picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 8px; }
+  .pick { padding: 4px 0 3px; border-radius: 9px; background: rgba(0,0,0,0.25); border: 1px solid transparent; font-size: 9.5px; font-weight: 700; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .pick canvas { width: 44px; height: 44px; }
+  .pick:hover { border-color: rgba(255,255,255,0.3); color: var(--text); transform: translateY(-1px); }
+  .pick.on { border-color: var(--accent); background: rgba(56,189,248,0.16); color: #fff; }
 
-  .sidebar-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
-  }
-  .sidebar-body::-webkit-scrollbar { width: 6px; }
-  .sidebar-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 3px; }
+  .box { background: rgba(255,255,255,0.028); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 9px 10px; margin-bottom: 8px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 5px; }
+  .val { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--accent); text-align: right; }
+  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.4; margin-top: 5px; }
+  input[type=range] { width: 100%; height: 5px; -webkit-appearance: none; appearance: none; background: rgba(148,163,184,0.24); border-radius: 99px; outline: none; display: block; margin: 5px 0; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--c, var(--accent)); border: 2px solid #fff; cursor: pointer; box-shadow: 0 0 10px var(--c, var(--accent)); }
+  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--accent)); border: 2px solid #fff; cursor: pointer; }
+  select { width: 100%; background: #0d1428; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px; font-size: 11.5px; }
 
-  .tab-pane { display: none; }
-  .tab-pane.active { display: block; }
+  .btn { width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); font-size: 12px; font-weight: 800; letter-spacing: .3px; transition: all .15s; }
+  .btn:hover { filter: brightness(1.2); transform: translateY(-1px); }
+  .btn.blue { background: linear-gradient(135deg, rgba(14,165,233,.35), rgba(56,189,248,.14)); border-color: rgba(56,189,248,.6); }
+  .btn.green { background: linear-gradient(135deg, rgba(34,197,94,.3), rgba(16,185,129,.1)); border-color: rgba(34,197,94,.6); }
+  .btn.red { background: linear-gradient(135deg, rgba(244,63,94,.35), rgba(190,18,60,.16)); border-color: rgba(244,63,94,.65); }
+  .btn.violet { background: linear-gradient(135deg, rgba(167,139,250,.35), rgba(124,58,237,.14)); border-color: rgba(167,139,250,.65); }
+  .btn.on { box-shadow: 0 0 20px rgba(255,255,255,0.25); filter: brightness(1.35); }
+  .pills { display: flex; gap: 5px; margin-top: 7px; }
+  .pill { flex: 1; padding: 5px 6px; font-size: 10.5px; font-weight: 700; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: var(--muted); }
+  .pill.on { background: rgba(56,189,248,.24); border-color: var(--accent); color: #fff; }
 
-  .section-title {
-    font-size: 10px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--muted);
-    margin: 12px 0 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .section-title:first-child { margin-top: 2px; }
+  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .chip { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 9px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 11px; color: var(--muted); text-align: left; }
+  .chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.2); flex: none; }
+  .chip.on { background: rgba(56,189,248,.14); border-color: rgba(56,189,248,.5); color: var(--text); }
+  .chip.on::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
-  /* Scenario Cards */
-  .preset-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
-  .preset-btn {
-    text-align: left;
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 9px;
-    padding: 8px 10px;
-    color: var(--text);
-    cursor: pointer;
-    transition: all 0.15s ease;
-    position: relative;
-  }
-  .preset-btn:hover {
-    background: rgba(56, 189, 248, 0.1);
-    border-color: rgba(56, 189, 248, 0.45);
-  }
-  .preset-btn.active {
-    background: rgba(56, 189, 248, 0.16);
-    border-color: var(--accent);
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
-  .preset-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .preset-name {
-    font-size: 12px;
-    font-weight: 700;
-  }
-  .preset-tag {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    padding: 2px 6px;
-    border-radius: 99px;
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--muted);
-  }
-  .preset-tag.triple { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
-  .preset-tag.double { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
-  .preset-tag.chaos { background: rgba(167, 139, 250, 0.22); color: #ddd6fe; }
-  .preset-tag.tech { background: rgba(34, 197, 94, 0.22); color: #86efac; }
-  .preset-desc {
-    font-size: 11px;
-    color: var(--muted);
-    margin-top: 3px;
-    line-height: 1.35;
-  }
+  .preset { display: block; width: 100%; text-align: left; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+  .preset:hover { background: rgba(56,189,248,.1); border-color: rgba(56,189,248,.45); }
+  .preset.on { background: rgba(56,189,248,.16); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .preset div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .preset b { font-size: 12px; }
+  .preset span.t { font-size: 9px; font-weight: 800; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted); white-space: nowrap; }
+  .preset span.triple { background: rgba(244,63,94,.22); color: #fda4af; }
+  .preset span.double { background: rgba(245,158,11,.22); color: #fcd34d; }
+  .preset span.chaos { background: rgba(167,139,250,.22); color: #ddd6fe; }
+  .preset span.tech { background: rgba(34,197,94,.22); color: #86efac; }
+  .preset span.story { background: rgba(56,189,248,.22); color: #bae6fd; }
+  .preset p { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
 
-  /* Sliders */
-  .ctrl-group {
-    margin-bottom: 10px;
-    background: rgba(255,255,255,0.025);
-    border: 1px solid rgba(255,255,255,0.055);
-    border-radius: 8px;
-    padding: 8px 10px;
-  }
-  .ctrl-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 11.5px;
-    margin-bottom: 5px;
-  }
-  .ctrl-val {
-    font-family: var(--mono);
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--accent);
-  }
-  .ctrl-hint {
-    font-size: 10px;
-    color: var(--muted);
-    margin-top: 4px;
-    line-height: 1.3;
-  }
-  input[type="range"] {
-    width: 100%;
-    height: 5px;
-    -webkit-appearance: none;
-    appearance: none;
-    background: rgba(148, 163, 184, 0.24);
-    border-radius: 99px;
-    outline: none;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    border: 2px solid #fff;
-    cursor: pointer;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
-  }
-  input[type="range"].e828::-webkit-slider-thumb { background: var(--e828); box-shadow: 0 0 8px rgba(245, 158, 11, 0.65); }
-  input[type="range"].e10005::-webkit-slider-thumb { background: var(--e10005); box-shadow: 0 0 8px rgba(244, 63, 94, 0.65); }
+  #cutaway { width: 100%; display: block; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 4px; }
+  .forecast b.big { font-size: 15px; letter-spacing: 1px; }
 
-  /* Action / Doomsday Device Buttons */
-  .device-card {
-    border-radius: 10px;
-    padding: 10px;
-    margin-bottom: 8px;
-    border: 1px solid rgba(255,255,255,0.1);
-    background: rgba(255,255,255,0.03);
-  }
-  .device-btn {
-    width: 100%;
-    padding: 9px 12px;
-    border-radius: 8px;
-    border: 1px solid transparent;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.4px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    transition: all 0.16s;
-  }
-  .btn-plasma {
-    background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(56, 189, 248, 0.15));
-    border-color: rgba(56, 189, 248, 0.6);
-    color: #e0f2fe;
-  }
-  .btn-plasma:hover { background: rgba(56, 189, 248, 0.35); box-shadow: 0 0 18px rgba(56, 189, 248, 0.35); }
-  .btn-plasma.firing { background: #0284c7; color: #fff; box-shadow: 0 0 22px rgba(56, 189, 248, 0.7); }
+  /* right HUD */
+  .hud { position: fixed; top: 72px; right: 12px; bottom: 12px; z-index: 18; width: 292px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; scrollbar-width: none; pointer-events: none; }
+  .hud > * { pointer-events: auto; flex: none; }
+  .card { overflow: hidden; }
+  .card.alert { border-color: rgba(255,82,102,.55); box-shadow: 0 0 24px rgba(255,77,109,.28); }
+  .card-h { display: flex; justify-content: space-between; align-items: center; padding: 7px 11px; background: rgba(0,0,0,0.3); border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .9px; color: var(--muted); }
+  .badge { font-family: var(--mono); font-size: 9.5px; padding: 2px 6px; border-radius: 4px; background: rgba(56,189,248,.16); color: var(--accent); }
+  .card.alert .badge { background: rgba(255,77,109,.24); color: #fda4af; }
+  #sky, #energy { display: block; width: 100%; }
+  .tri { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(0,0,0,0.25); border-top: 1px solid rgba(255,255,255,0.07); }
+  .tri > div { padding: 6px 8px; border-right: 1px solid rgba(255,255,255,0.06); }
+  .tri .v { font-size: 11.5px; }
+  .pad { padding: 8px 11px; }
+  .mrow { display: grid; grid-template-columns: 10px 1fr auto; gap: 7px; align-items: center; font-size: 11px; margin-bottom: 3px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .mrow span:last-child { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .total { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.15); font-size: 11px; display: flex; justify-content: space-between; align-items: baseline; }
+  .total b { font-family: var(--mono); color: var(--doom); }
+  .legend { display: flex; justify-content: space-between; padding: 6px 11px; font-size: 10px; color: var(--muted); font-family: var(--mono); border-top: 1px solid rgba(255,255,255,0.06); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .prow { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 11px; padding: 5px 7px; border-radius: 7px; background: rgba(255,255,255,0.03); border: 1px solid transparent; margin-bottom: 4px; }
+  .prow:hover { border-color: rgba(255,255,255,0.2); }
+  .prow.on { border-color: var(--accent); background: rgba(56,189,248,.12); }
+  .prow span:first-child { display: flex; gap: 7px; align-items: center; font-weight: 700; }
+  .prow span:last-child { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .bar { height: 7px; border-radius: 99px; overflow: hidden; display: flex; background: rgba(255,255,255,0.08); margin: 6px 0; }
+  .bar i { display: block; height: 100%; transition: width .25s; }
 
-  .btn-doom {
-    background: linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.12));
-    border-color: rgba(34, 197, 94, 0.6);
-    color: #dcfce7;
-  }
-  .btn-doom:hover { background: rgba(34, 197, 94, 0.35); box-shadow: 0 0 18px rgba(34, 197, 94, 0.35); }
-  .btn-doom.firing { background: #16a34a; color: #fff; box-shadow: 0 0 22px rgba(34, 197, 94, 0.7); }
+  /* dock, banner, cards */
+  .dock { position: fixed; bottom: 14px; left: calc(50% + 16px); transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 4px; border-radius: 999px; padding: 6px 8px; white-space: nowrap; }
+  .dock button { border: none; background: rgba(255,255,255,0.07); height: 34px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .dock button:hover { background: rgba(56,189,248,.24); }
+  .dock button.primary { background: linear-gradient(135deg, #0284c7, #4f46e5); padding: 0 16px; box-shadow: 0 0 18px rgba(59,90,235,.55); min-width: 100px; }
+  .dock button.on { background: rgba(245,158,11,.3); color: #fde68a; box-shadow: inset 0 0 0 1px rgba(245,158,11,.6); }
+  .speeds { display: flex; gap: 2px; background: rgba(0,0,0,0.35); padding: 3px; border-radius: 999px; }
+  .speeds button { height: 28px; padding: 0 7px; background: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .speeds button.on { background: var(--accent); color: #03111d; box-shadow: none; }
+  .hintline { position: fixed; bottom: 66px; left: calc(50% + 16px); transform: translateX(-50%); z-index: 15; font-size: 11px; color: rgba(203,213,225,.75); background: rgba(5,8,16,.6); padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.08); pointer-events: none; white-space: nowrap; max-width: calc(100vw - 680px); overflow: hidden; text-overflow: ellipsis; }
 
-  .btn-antimatter {
-    background: linear-gradient(135deg, rgba(244, 63, 94, 0.3), rgba(190, 18, 60, 0.18));
-    border-color: rgba(244, 63, 94, 0.65);
-    color: #ffe4e6;
-  }
-  .btn-antimatter:hover { background: rgba(244, 63, 94, 0.42); box-shadow: 0 0 20px rgba(244, 63, 94, 0.45); }
+  .banner { position: fixed; top: 82px; left: 50%; z-index: 25; transform: translate(-50%, -12px); opacity: 0; transition: all .3s; pointer-events: none; text-align: center; padding: 9px 22px; max-width: min(520px, calc(100vw - 690px)); min-width: 260px; }
+  .banner.show { opacity: 1; transform: translate(-50%, 0); }
+  .banner b { display: block; font-size: 13px; letter-spacing: 1px; }
+  .banner span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .banner.bad { border-color: rgba(255,77,109,.7); box-shadow: 0 0 34px rgba(255,77,109,.35); }
+  .banner.warn { border-color: rgba(245,158,11,.7); box-shadow: 0 0 34px rgba(245,158,11,.28); }
 
-  .pill-row {
-    display: flex;
-    gap: 5px;
-    margin-top: 7px;
-  }
-  .pill {
-    flex: 1;
-    padding: 5px 6px;
-    font-size: 10px;
-    font-weight: 700;
-    border-radius: 6px;
-    border: 1px solid rgba(255,255,255,0.12);
-    background: rgba(255,255,255,0.04);
-    color: var(--muted);
-    cursor: pointer;
-    text-align: center;
-  }
-  .pill.active {
-    background: rgba(56, 189, 248, 0.22);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .pill.active-red {
-    background: rgba(244, 63, 94, 0.25);
-    border-color: var(--e10005);
-    color: #fff;
-  }
+  .study { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 30; width: 420px; padding: 16px 18px; display: none; border-color: rgba(56,189,248,.5); }
+  .study.show { display: block; }
+  .study h3 { font-size: 13px; letter-spacing: 1.4px; margin-bottom: 9px; color: var(--accent); }
+  .study table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .study td { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .study td:last-child { text-align: right; font-family: var(--mono); font-weight: 700; }
+  .study .actions { display: flex; gap: 7px; margin-top: 11px; }
 
-  /* Toggles */
-  .toggle-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
-  .toggle-chip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 8px;
-    border-radius: 8px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.08);
-    font-size: 11px;
-    color: var(--muted);
-    cursor: pointer;
-    transition: all 0.14s;
-  }
-  .toggle-chip.on {
-    background: rgba(56, 189, 248, 0.15);
-    border-color: rgba(56, 189, 248, 0.5);
-    color: var(--text);
-  }
-  .toggle-dot {
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.2);
-    flex-shrink: 0;
-  }
-  .toggle-chip.on .toggle-dot {
-    background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
-  }
-
-  /* Playback Dock (Bottom Center) */
-  .dock {
-    position: fixed;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: var(--panel);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 6px 12px;
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
-  }
-  .dock-btn {
-    border: none;
-    background: rgba(255,255,255,0.07);
-    color: var(--text);
-    height: 34px;
-    padding: 0 13px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    transition: all 0.14s;
-  }
-  .dock-btn:hover { background: rgba(56, 189, 248, 0.22); }
-  .dock-btn.primary {
-    background: linear-gradient(135deg, #0284c7, #2563eb);
-    color: #fff;
-    padding: 0 18px;
-    box-shadow: 0 0 16px rgba(37, 99, 235, 0.45);
-  }
-  .dock-btn.primary:hover { filter: brightness(1.12); }
-  .dock-btn.active {
-    background: rgba(245, 158, 11, 0.26);
-    color: #fde68a;
-    border: 1px solid rgba(245, 158, 11, 0.6);
-  }
-  .speed-pills {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    background: rgba(0,0,0,0.3);
-    padding: 3px;
-    border-radius: 999px;
-  }
-  .speed-pill {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 5px 8px;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-  .speed-pill.active {
-    background: var(--accent);
-    color: #03111d;
-  }
-
-  /* Right HUD Stack: Manhattan Sky POV + Energy Chart */
-  .right-hud {
-    position: fixed;
-    top: 72px;
-    right: 12px;
-    z-index: 18;
-    width: 280px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    pointer-events: none;
-  }
-  .right-hud > * { pointer-events: auto; }
-
-  .hud-card {
-    background: var(--panel);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
-  }
-  .hud-card.alert {
-    border-color: var(--border-hot);
-    box-shadow: 0 0 24px rgba(255, 77, 109, 0.28);
-  }
-  .hud-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 7px 11px;
-    background: rgba(0, 0, 0, 0.28);
-    border-bottom: 1px solid rgba(255,255,255,0.07);
-    font-size: 10px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.9px;
-    color: var(--muted);
-  }
-  .hud-badge {
-    font-family: var(--mono);
-    font-size: 9.5px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: rgba(56, 189, 248, 0.16);
-    color: var(--accent);
-  }
-  .hud-badge.alert {
-    background: rgba(255, 77, 109, 0.24);
-    color: #fda4af;
-  }
-
-  #skyCanvas, #energyCanvas {
-    display: block;
-    width: 100%;
-  }
-
-  .sky-metrics {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    border-top: 1px solid rgba(255,255,255,0.07);
-    background: rgba(0,0,0,0.25);
-  }
-  .sky-m {
-    padding: 6px 8px;
-    border-right: 1px solid rgba(255,255,255,0.06);
-  }
-  .sky-m:last-child { border-right: none; }
-  .sky-m .k { font-size: 9px; color: var(--muted); text-transform: uppercase; }
-  .sky-m .v { font-family: var(--mono); font-size: 11.5px; font-weight: 700; margin-top: 1px; }
-
-  .legend-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 6px 10px;
-    font-size: 10px;
-    color: var(--muted);
-    border-top: 1px solid rgba(255,255,255,0.06);
-    font-family: var(--mono);
-  }
-  .leg-item { display: inline-flex; align-items: center; gap: 4px; }
-  .leg-swatch { width: 8px; height: 8px; border-radius: 2px; }
-
-  /* Planet Status Mini-List */
-  .planet-list {
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .planet-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    padding: 5px 7px;
-    border-radius: 7px;
-    background: rgba(255,255,255,0.03);
-    cursor: pointer;
-    border: 1px solid transparent;
-    transition: all 0.14s;
-  }
-  .planet-row:hover { border-color: rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); }
-  .planet-row.focused { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
-  .p-id { display: flex; align-items: center; gap: 7px; font-weight: 700; }
-  .p-dot { width: 9px; height: 9px; border-radius: 50%; }
-  .p-stats { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
-
-  /* Aftermath Fate Bar */
-  .fate-box {
-    padding: 8px 10px 10px;
-    border-top: 1px solid rgba(255,255,255,0.07);
-    background: rgba(0, 0, 0, 0.22);
-  }
-  .fate-verdict {
-    font-size: 10.5px;
-    font-weight: 800;
-    letter-spacing: 0.6px;
-    color: var(--warn);
-    margin-bottom: 6px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .fate-bar {
-    height: 7px;
-    border-radius: 99px;
-    overflow: hidden;
-    display: flex;
-    background: rgba(255,255,255,0.08);
-    margin-bottom: 6px;
-  }
-  .fate-seg-merged { background: #fb923c; transition: width 0.25s; }
-  .fate-seg-orbit  { background: #38bdf8; transition: width 0.25s; }
-  .fate-seg-escape { background: #f43f5e; transition: width 0.25s; }
-  .fate-legend {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--mono);
-    font-size: 9.5px;
-    color: var(--muted);
-  }
-
-  /* Floating Status Toast / Event Banner */
-  .event-banner {
-    position: fixed;
-    top: 76px;
-    left: 50%;
-    transform: translateX(-50%) translateY(-10px);
-    z-index: 25;
-    padding: 8px 18px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(255, 77, 109, 0.65);
-    color: #fff;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.7px;
-    text-transform: uppercase;
-    box-shadow: 0 0 28px rgba(255, 77, 109, 0.35);
-    opacity: 0;
-    pointer-events: none;
-    transition: all 0.25s ease;
-  }
-  .event-banner.show {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-
-  /* Canvas Hint */
-  .canvas-hint {
-    position: fixed;
-    bottom: 66px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 15;
-    font-size: 11px;
-    color: rgba(203, 213, 225, 0.75);
-    background: rgba(5, 8, 16, 0.68);
-    padding: 5px 12px;
-    border-radius: 999px;
-    border: 1px solid rgba(255,255,255,0.08);
-    pointer-events: none;
-    white-space: nowrap;
-  }
-
-  /* Physics & Movie Explainer Modal */
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    background: rgba(3, 6, 14, 0.76);
-    backdrop-filter: blur(8px);
-    display: none;
-    place-items: center;
-    padding: 20px;
-  }
-  .modal-backdrop.open { display: grid; }
-  .modal {
-    width: min(820px, 95vw);
-    max-height: 86vh;
-    background: #0c1326;
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    border-radius: 16px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
-  }
-  .modal-head {
-    padding: 14px 20px;
-    border-bottom: 1px solid rgba(255,255,255,0.09);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: rgba(56, 189, 248, 0.06);
-  }
-  .modal-head h2 {
-    font-size: 15px;
-    letter-spacing: 0.5px;
-  }
-  .modal-close {
-    border: none;
-    background: rgba(255,255,255,0.08);
-    color: var(--text);
-    width: 30px; height: 30px;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 16px;
-  }
-  .modal-close:hover { background: rgba(255, 77, 109, 0.3); }
-  .modal-body {
-    padding: 18px 22px;
-    overflow-y: auto;
-    line-height: 1.55;
-    font-size: 13.5px;
-    color: #d5e2f8;
-  }
-  .modal-body h3 {
-    color: var(--accent);
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-    margin: 16px 0 6px;
-  }
-  .modal-body h3:first-child { margin-top: 0; }
-  .modal-body p { margin-bottom: 10px; }
-  .eq-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 10px;
-    margin: 12px 0;
-  }
-  .eq-card {
-    background: rgba(255,255,255,0.035);
-    border: 1px solid rgba(255,255,255,0.09);
-    border-radius: 10px;
-    padding: 11px 12px;
-  }
-  .eq-name { font-size: 11px; font-weight: 800; color: var(--warn); text-transform: uppercase; letter-spacing: 0.6px; }
-  .eq-math { font-family: var(--mono); font-size: 13px; color: #fff; margin: 5px 0; }
-  .eq-note { font-size: 11.5px; color: var(--muted); }
-  .kbd {
-    font-family: var(--mono);
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 5px;
-    background: rgba(255,255,255,0.1);
-    border: 1px solid rgba(255,255,255,0.15);
-    color: #fff;
-  }
-
-  @media (max-width: 1040px) {
-    .right-hud { width: 235px; }
-    .sidebar { width: 276px; }
-    .stat { min-width: 74px; padding: 2px 7px; }
-    .brand-sub { display: none; }
-  }
-  @media (max-width: 760px) {
-    .right-hud { display: none; }
-    .telemetry-strip { display: none; }
-  }
+  .modal-bg { position: fixed; inset: 0; z-index: 50; background: rgba(3,6,14,.76); backdrop-filter: blur(8px); display: none; place-items: center; padding: 20px; }
+  .modal-bg.open { display: grid; }
+  .modal { width: min(860px, 95vw); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; background: #0c1326; user-select: text; -webkit-user-select: text; }
+  .modal-h { padding: 14px 20px; border-bottom: 1px solid rgba(255,255,255,0.09); display: flex; justify-content: space-between; align-items: center; }
+  .modal-h h2 { font-size: 15px; }
+  .modal-h button { border: none; background: rgba(255,255,255,0.08); width: 30px; height: 30px; border-radius: 8px; }
+  .modal-b { padding: 18px 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.55; color: #d5e2f8; }
+  .modal-b h3 { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; margin: 16px 0 6px; }
+  .modal-b h3:first-child { margin-top: 0; }
+  .eqs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .eq { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 11px 12px; }
+  .eq b { font-size: 11px; color: var(--warn); text-transform: uppercase; letter-spacing: .6px; }
+  .eq code { display: block; font-family: var(--mono); font-size: 13px; color: #fff; margin: 5px 0; }
+  .eq p { font-size: 11.5px; color: var(--muted); }
+  .kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); }
+  #nogl { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 30px; z-index: 99; background: #03050b; }
 </style>
 </head>
 <body>
 
-<canvas id="simCanvas"></canvas>
+<canvas id="gl"></canvas>
+<canvas id="overlay"></canvas>
+<div id="nogl">This lab needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration turned on.</div>
 
-<!-- Top Bar -->
 <header class="topbar">
-  <div class="brand-card">
-    <div class="brand-badge">3E</div>
+  <div class="brand glass">
+    <div class="brand-badge"></div>
     <div>
-      <div class="brand-title">DOOMSDAY // Incursion Lab</div>
-      <div class="brand-sub">Earth-616 · Earth-828 · Earth-10005</div>
+      <div class="brand-title">INCURSION LAB</div>
+      <div class="brand-sub" id="brandSub">Three worlds. One point.</div>
     </div>
   </div>
-
-  <div class="telemetry-strip">
-    <div class="stat">
-      <div class="stat-label">Incursion Clock</div>
-      <div class="stat-val cool" id="tClock">00:00:00</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Peak Rel. Speed</div>
-      <div class="stat-val" id="tSpeed">0.0 km/s</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Impact / Binding</div>
-      <div class="stat-val warn" id="tBinding">0.00 U⊕</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Dino-Killers</div>
-      <div class="stat-val" id="tChicx">0</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Peak Shock Temp</div>
-      <div class="stat-val" id="tTemp">288 K</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Phase</div>
-      <div class="stat-val cool" id="tPhase">APPROACH</div>
-    </div>
+  <div class="telemetry glass">
+    <div class="stat"><div class="k">Incursion clock</div><div class="v cool" id="tClock">00:00:00</div></div>
+    <div class="stat"><div class="k">Top closing speed</div><div class="v" id="tSpeed">0.0 km/s</div></div>
+    <div class="stat"><div class="k" id="tBindK">Energy ÷ binding</div><div class="v" id="tBind">—</div></div>
+    <div class="stat"><div class="k">Peak shock temp</div><div class="v" id="tTemp">288 K</div></div>
+    <div class="stat"><div class="k">Dino-killers</div><div class="v" id="tChicx">0</div></div>
+    <div class="stat"><div class="k">Phase</div><div class="v cool" id="tPhase">APPROACH</div></div>
   </div>
-
   <div class="top-actions">
-    <button class="icon-btn" id="btnTogglePanel" title="Toggle Controls (H)">☰ Controls</button>
-    <button class="icon-btn" id="btnAudio" title="Toggle Synth Audio (M)">🔇 Audio</button>
-    <button class="icon-btn" id="btnGuide" title="Physics & Movie Breakdown">⚡ Physics Lab</button>
+    <button class="icon-btn glass" id="bPanel" title="Show or hide controls (H)">☰</button>
+    <button class="icon-btn glass" id="bAudio" title="Sound (M)">🔇</button>
+    <button class="icon-btn glass" id="bGuide">⚡ Physics</button>
+    <a class="icon-btn glass" href="mobile.html" title="Phone version">📱 Phone</a>
   </div>
 </header>
 
-<div class="event-banner" id="eventBanner">ROCHE LIMIT BREACHED</div>
+<div class="banner glass" id="banner"><b></b><span></span></div>
 
-<!-- Left Control Sidebar -->
-<aside class="sidebar" id="sidebar">
-  <div class="sidebar-tabs">
-    <button class="tab-btn active" data-tab="scenarios">Scenarios</button>
-    <button class="tab-btn" data-tab="physics">Variables</button>
-    <button class="tab-btn" data-tab="devices">Intervene</button>
+<aside class="sidebar glass" id="sidebar">
+  <div class="tabs">
+    <button class="tab active" data-tab="worlds">Worlds</button>
+    <button class="tab" data-tab="scenarios">Scenarios</button>
+    <button class="tab" data-tab="vars">Variables</button>
+    <button class="tab" data-tab="weapons">Weapons</button>
   </div>
+  <div class="side-body">
 
-  <div class="sidebar-body">
-    <!-- TAB 1: SCENARIOS -->
-    <div class="tab-pane active" id="tab-scenarios">
-      <div class="section-title">
-        <span>Incursion Presets</span>
-        <span style="font-family:var(--mono);font-size:9px;">Keys 1–7</span>
+    <div class="pane active" id="pane-worlds">
+      <div class="seg" id="modeSeg">
+        <button data-mode="triple">3 at once</button>
+        <button data-mode="staggered">2 at a time</button>
+        <button data-mode="double">Duel</button>
       </div>
-      <div class="preset-grid" id="presetGrid"></div>
+      <div class="title"><span>Colliding worlds</span><button class="pill" id="bEarths" style="flex:0;white-space:nowrap">Reset to 3 Earths</button></div>
+      <div class="slots" id="slots"></div>
+      <div class="picker" id="picker"></div>
+      <div class="box" style="margin-top:8px">
+        <div class="row"><span id="massLabel">Mass</span><span class="val" id="massVal">1.00×</span></div>
+        <input type="range" id="sMass" min="0.25" max="3" step="0.05" value="1">
+      </div>
+      <button class="btn violet" id="bAim">🎯 Aim the launch yourself</button>
 
-      <div class="section-title"><span>Visual Overlays</span></div>
-      <div class="toggle-grid">
-        <div class="toggle-chip on" data-opt="gravityGrid"><span class="toggle-dot"></span>Gravity Grid</div>
-        <div class="toggle-chip on" data-opt="rocheRings"><span class="toggle-dot"></span>Roche Limits</div>
-        <div class="toggle-chip on" data-opt="vectors"><span class="toggle-dot"></span>Velocity Vecs</div>
-        <div class="toggle-chip on" data-opt="trails"><span class="toggle-dot"></span>Orbit Trails</div>
-        <div class="toggle-chip on" data-opt="labels"><span class="toggle-dot"></span>Earth Labels</div>
-        <div class="toggle-chip on" data-opt="hudRight"><span class="toggle-dot"></span>Sky & Graph</div>
-        <div class="toggle-chip on" data-opt="autoSlowMo"><span class="toggle-dot"></span>Auto Slow-Mo</div>
-        <div class="toggle-chip on" data-opt="heatMap"><span class="toggle-dot"></span>Shock Glow</div>
+      <div class="title">Forecast</div>
+      <div class="box forecast">
+        <div class="row"><b class="big" id="fcOutcome">MERGER</b><span class="val" id="fcSpeed"></span></div>
+        <div class="hint" id="fcDetail"></div>
       </div>
 
-      <div class="section-title"><span>Camera Focus</span></div>
-      <div class="pill-row">
-        <button class="pill active" data-cam="com">Center of Mass</button>
-        <button class="pill" data-cam="0">Earth-616</button>
-        <button class="pill" data-cam="free">Free Pan</button>
+      <div class="title"><span id="insideTitle">Inside Earth</span></div>
+      <div class="box">
+        <canvas id="cutaway" width="600" height="340"></canvas>
+        <div class="facts" id="facts"></div>
+        <div class="hint" id="factText"></div>
       </div>
     </div>
 
-    <!-- TAB 2: PHYSICS VARIABLES -->
-    <div class="tab-pane" id="tab-physics">
-      <div class="section-title">
-        <span>Initial Collision Setup</span>
-        <button class="pill" id="btnApplySetup" style="flex:0;padding:2px 8px;color:#38bdf8;border-color:#38bdf8;">Apply & Reset</button>
+    <div class="pane" id="pane-scenarios">
+      <div class="title"><span>Moves — with your worlds</span><span>keys 1–7</span></div>
+      <div id="movePresets"></div>
+      <div class="title"><span>Solar System stories</span><span>keys 8 9 0</span></div>
+      <div id="storyPresets"></div>
+    </div>
+
+    <div class="pane" id="pane-vars">
+      <div class="title">Launch setup</div>
+      <div class="box">
+        <div class="row"><span>Approach speed</span><span class="val" id="vApproach"></span></div>
+        <input type="range" id="sApproach" min="0" max="32" step="0.5">
+        <div class="hint">Even from 0 km/s, gravity alone slams two Earths together at about 11 km/s.</div>
       </div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>Approach Speed</span><span class="ctrl-val" id="vApproach">4.0 km/s</span></div>
-        <input type="range" id="sApproach" min="0" max="32" step="0.5" value="4">
-        <div class="ctrl-hint">Even at 0 km/s, mutual gravity accelerates Earths to ~11.2 km/s (escape velocity) at impact!</div>
+      <div class="box">
+        <div class="row"><span>Impact angle</span><span class="val" id="vAngle"></span></div>
+        <input type="range" id="sAngle" min="0" max="75" step="1">
+        <div class="hint">0° is dead centre. Around 45° is the classic moon-making hit.</div>
       </div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>Impact Offset / Angle</span><span class="ctrl-val" id="vAngle">0° (Head-On)</span></div>
-        <input type="range" id="sAngle" min="0" max="75" step="1" value="0">
-        <div class="ctrl-hint">0° = direct core smash. 35°–55° = Theia-style grazing ring & moon formation.</div>
+      <div class="box">
+        <div class="row"><span>Third world delay</span><span class="val" id="vStagger"></span></div>
+        <input type="range" id="sStagger" min="0" max="14" step="0.5">
+        <div class="row" style="margin-top:8px"><span>Starting distance</span><span class="val" id="vDist"></span></div>
+        <input type="range" id="sDist" min="3" max="14" step="0.2">
       </div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>3rd Earth Stagger (2-at-a-Time)</span><span class="ctrl-val" id="vStagger">0.0 R⊕</span></div>
-        <input type="range" id="sStagger" min="0" max="14" step="0.5" value="0">
-        <div class="ctrl-hint">Adds extra starting distance to Earth-828 so 616 & 10005 collide first.</div>
-      </div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>Starting Distance</span><span class="ctrl-val" id="vDist">7.5 R⊕</span></div>
-        <input type="range" id="sDist" min="3.5" max="14" step="0.5" value="7.5">
-      </div>
-
-      <div class="section-title"><span>Live Universe Constants</span></div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>Gravity Strength (G)</span><span class="ctrl-val" id="vGravity">1.00×</span></div>
+      <div class="title">Laws of the universe (live)</div>
+      <div class="box">
+        <div class="row"><span>Gravity strength (G)</span><span class="val" id="vGravity">1.00×</span></div>
         <input type="range" id="sGravity" min="0" max="3" step="0.05" value="1">
-        <div class="ctrl-hint">Drop to 0× mid-collision to watch inertia sling debris into straight lines!</div>
+        <div class="hint">Switch it to 0 mid-crash and watch everything fly off in straight lines.</div>
       </div>
-
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span>Crust Elasticity (Bounce)</span><span class="ctrl-val" id="vElastic">0.12 (Rocky)</span></div>
+      <div class="box">
+        <div class="row"><span>Bounciness</span><span class="val" id="vElastic">0.12 (rocky)</span></div>
         <input type="range" id="sElastic" min="0.05" max="0.95" step="0.05" value="0.12">
-        <div class="ctrl-hint">Low = realistic shock heating & merger. High = wild cosmic billiard bounce!</div>
+        <div class="hint">Low turns motion into heat. High is cosmic billiards.</div>
       </div>
-
-      <div class="section-title"><span>Planet Masses (M⊕)</span></div>
-      <div class="ctrl-group">
-        <div class="ctrl-row"><span style="color:var(--e616);font-weight:700;">Earth-616 (Avengers)</span><span class="ctrl-val" id="vM0">1.0 M⊕</span></div>
-        <input type="range" id="sM0" min="0.2" max="3.0" step="0.1" value="1.0">
-        <div class="ctrl-row" style="margin-top:8px;"><span style="color:var(--e828);font-weight:700;">Earth-828 (F4)</span><span class="ctrl-val" id="vM1" style="color:var(--e828);">1.0 M⊕</span></div>
-        <input type="range" id="sM1" class="e828" min="0.2" max="3.0" step="0.1" value="1.0">
-        <div class="ctrl-row" style="margin-top:8px;"><span style="color:var(--e10005);font-weight:700;">Earth-10005 (X-Men)</span><span class="ctrl-val" id="vM2" style="color:var(--e10005);">1.0 M⊕</span></div>
-        <input type="range" id="sM2" class="e10005" min="0.2" max="3.0" step="0.1" value="1.0">
-        <div class="ctrl-hint">Radius scales as M^(1/3) (constant rocky density). Apply & Reset to rebuild planets.</div>
+      <div class="title">Impact moment</div>
+      <div class="chips">
+        <button class="chip" data-opt="freeze">Freeze at impact</button>
+        <button class="chip" data-opt="slowmo">Auto slow-mo</button>
+        <button class="chip" data-opt="cinema">Impact camera</button>
+        <button class="chip" data-opt="shake">Camera shake</button>
+      </div>
+      <div class="title">Overlays</div>
+      <div class="chips">
+        <button class="chip" data-opt="vectors">Velocity arrows</button>
+        <button class="chip" data-opt="labels">Labels</button>
+        <button class="chip" data-opt="trails">Trails</button>
+        <button class="chip" data-opt="roche">Roche limits</button>
+        <button class="chip" data-opt="grid">Gravity grid</button>
+        <button class="chip" data-opt="glow">Heat glow</button>
+        <button class="chip" data-opt="hud">Right-hand panels</button>
+      </div>
+      <div class="title">Camera</div>
+      <div class="pills">
+        <button class="pill" data-cam="com">Auto</button>
+        <button class="pill" data-cam="0">World A</button>
+        <button class="pill" data-cam="free">Free</button>
       </div>
     </div>
 
-    <!-- TAB 3: DOOMSDAY INTERVENTIONS -->
-    <div class="tab-pane" id="tab-devices">
-      <div class="section-title"><span>Reed & Doom's Plasma Cannons</span></div>
-      <div class="device-card">
-        <button class="device-btn btn-plasma" id="btnPlasma">⚡ Fire Repulsion Cannons (P)</button>
-        <div class="ctrl-hint" style="margin-top:6px;">
-          Fires synchronized plasma beams from each Earth toward the convergence point to push worlds apart via Newton's 3rd Law!
-        </div>
-        <div class="pill-row" id="cannonPowerPills">
-          <button class="pill" data-power="0.12" title="Even a 10^22 W fusion beam barely nudges a planet">Realistic</button>
-          <button class="pill active" data-power="1.8" title="Comic-book Baxter Building overdrive">Reed Spec</button>
-          <button class="pill" data-power="5.5" title="Cosmic-tier deflection thrust">God-Tier</button>
-        </div>
+    <div class="pane" id="pane-weapons">
+      <div class="title">Fire at a planet</div>
+      <div class="seg" id="weaponSeg">
+        <button data-w="impactor">☄ Impactor</button>
+        <button data-w="antimatter">⚛ Antimatter</button>
+        <button data-w="blackhole">● Black hole</button>
+      </div>
+      <div class="box" style="margin-top:8px" id="weaponBox">
+        <div class="row"><span id="wName">Kinetic impactor</span></div>
+        <div class="val" id="wTitle" style="text-align:left"></div>
+        <input type="range" id="sPower">
+        <div class="hint" id="wLines"></div>
+        <button class="btn red" id="bArm" style="margin-top:8px">Arm — then click a planet</button>
       </div>
 
-      <div class="device-card">
-        <button class="device-btn btn-doom" id="btnDoom">🜂 Doom's Sabotage (D)</button>
-        <div class="ctrl-hint" style="margin-top:6px;">
-          Victor von Doom hijacks the plasma array, redirecting thrust to slam Earth-10005 straight into the incursion nexus!
+      <div class="title">Reed &amp; Doom’s plasma cannons</div>
+      <div class="box">
+        <button class="btn blue" id="bPlasma">⚡ Fire repulsion cannons (P)</button>
+        <div class="pills" id="powerPills">
+          <button class="pill" data-power="0.12">Realistic</button>
+          <button class="pill on" data-power="1.8">Reed spec</button>
+          <button class="pill" data-power="5.5">God tier</button>
         </div>
+        <button class="btn green" id="bDoom" style="margin-top:8px">🜂 Doom’s sabotage (D)</button>
       </div>
 
-      <div class="section-title"><span>Antimatter Bomb (Earth-1127 Protocol)</span></div>
-      <div class="device-card">
-        <div class="ctrl-row" style="margin-bottom:6px;">
-          <span>Target World</span>
-          <span style="font-family:var(--mono);font-size:10px;color:var(--danger);">E = mc² > U⊕</span>
-        </div>
-        <div class="pill-row" id="bombTargetPills" style="margin-bottom:8px;">
-          <button class="pill" data-target="0">616</button>
-          <button class="pill" data-target="1">828</button>
-          <button class="pill active-red" data-target="2">10005</button>
-        </div>
-        <button class="device-btn btn-antimatter" id="btnBomb">☢ Detonate Antimatter Core (B)</button>
-        <div class="ctrl-hint" style="margin-top:6px;">
-          Requires ~1.25×10¹⁵ kg of antimatter (a 10 km solid antimatter asteroid!) to overcome Earth's gravitational binding energy (2.24×10³² J).
-        </div>
+      <div class="title">Antimatter core bomb (Earth-1127)</div>
+      <div class="box">
+        <div class="pills" id="bombPills" style="margin:0 0 7px"></div>
+        <button class="btn red" id="bBomb">☢ Detonate the core (B)</button>
+        <div class="hint" id="bombHint"></div>
       </div>
 
-      <div class="section-title"><span>Sandbox Spawn Tool</span></div>
-      <div class="device-card">
-        <button class="device-btn btn-plasma" id="btnSlingMode" style="border-color:var(--accent-2);background:rgba(167,139,250,0.2);">☄ Click & Drag to Sling World</button>
-        <div class="pill-row" id="spawnMassPills">
-          <button class="pill" data-smass="0.15">Moon (0.15)</button>
-          <button class="pill active" data-smass="1.0">Earth (1.0)</button>
-          <button class="pill" data-smass="2.2">Super-E (2.2)</button>
-        </div>
-        <div class="ctrl-hint" style="margin-top:6px;">
-          Or hold <b>Shift + Drag</b> anywhere on space to sling a new planet at any time!
-        </div>
+      <div class="title">Sling a new world</div>
+      <div class="box">
+        <select id="spawnType"></select>
+        <button class="btn violet" id="bSling" style="margin-top:7px">Drag in space to launch it</button>
+        <div class="hint">Or hold <b>Shift</b> and drag any time. Pull back like a slingshot.</div>
       </div>
     </div>
   </div>
 </aside>
 
-<!-- Right HUD Stack -->
-<section class="right-hud" id="rightHud">
-  <div class="hud-card" id="skyCard">
-    <div class="hud-header">
-      <span>POV: Manhattan, Earth-616</span>
-      <span class="hud-badge" id="skyBadge">CLEAR SKY</span>
-    </div>
-    <canvas id="skyCanvas" width="280" height="145"></canvas>
-    <div class="sky-metrics">
-      <div class="sky-m"><div class="k">Eff. Gravity</div><div class="v" id="skyG">9.81 m/s²</div></div>
-      <div class="sky-m"><div class="k">Sky Filled</div><div class="v" id="skyFill">0.0°</div></div>
-      <div class="sky-m"><div class="k">Nearest Gap</div><div class="v" id="skyGap">-- km</div></div>
+<section class="hud" id="hud">
+  <div class="card glass" id="skyCard">
+    <div class="card-h"><span id="skyTitle">Sky view</span><span class="badge" id="skyBadge">CLEAR SKY</span></div>
+    <canvas id="sky" width="584" height="270"></canvas>
+    <div class="tri">
+      <div><div class="k">Your gravity</div><div class="v" id="skyG">9.81</div></div>
+      <div><div class="k">Sky filled</div><div class="v" id="skyFill">0°</div></div>
+      <div><div class="k">Nearest gap</div><div class="v" id="skyGap">—</div></div>
     </div>
   </div>
 
-  <div class="hud-card">
-    <div class="hud-header">
-      <span>Energy Conservation (×10³² J)</span>
-      <span class="hud-badge" id="eBadge">LIVE</span>
-    </div>
-    <canvas id="energyCanvas" width="280" height="96"></canvas>
-    <div class="legend-row">
-      <span class="leg-item"><span class="leg-swatch" style="background:#38bdf8;"></span>KE <span id="legKE">0.0</span></span>
-      <span class="leg-item"><span class="leg-swatch" style="background:#a78bfa;"></span>|PE| <span id="legPE">0.0</span></span>
-      <span class="leg-item"><span class="leg-swatch" style="background:#fb923c;"></span>Heat <span id="legQ">0.0</span></span>
+  <div class="card glass">
+    <div class="card-h"><span>Momentum (kg·m/s)</span><span class="badge">CONSERVED</span></div>
+    <div class="pad">
+      <div id="momRows"></div>
+      <div class="total"><span>Total (as vectors)</span><b id="momTotal">0</b></div>
+      <div class="hint" id="momNote"></div>
     </div>
   </div>
 
-  <div class="hud-card">
-    <div class="hud-header">
-      <span>Tracked Worlds & Aftermath</span>
-      <span style="font-size:9px;color:var(--muted);">Click to focus</span>
+  <div class="card glass">
+    <div class="card-h"><span>Energy (joules)</span><span class="badge" id="eBadge">LIVE</span></div>
+    <canvas id="energy" width="584" height="180"></canvas>
+    <div class="legend">
+      <span><i style="background:#38bdf8"></i>Motion <b id="legKE">0</b></span>
+      <span><i style="background:#a78bfa"></i>Gravity <b id="legPE">0</b></span>
+      <span><i style="background:#fb923c"></i>Heat <b id="legQ">0</b></span>
     </div>
-    <div class="planet-list" id="planetList"></div>
-    <div class="fate-box" id="fateBox">
-      <div class="fate-verdict">
-        <span id="fateVerdict">PRE-IMPACT APPROACH</span>
-        <span id="fateMass" style="font-family:var(--mono);color:var(--text);">3.00 M⊕</span>
-      </div>
-      <div class="fate-bar">
-        <div class="fate-seg-merged" id="barMerged" style="width:100%;"></div>
-        <div class="fate-seg-orbit" id="barOrbit" style="width:0%;"></div>
-        <div class="fate-seg-escape" id="barEscape" style="width:0%;"></div>
-      </div>
-      <div class="fate-legend">
-        <span style="color:#fb923c;">Core <b id="pctMerged">100%</b></span>
-        <span style="color:#38bdf8;">Orbit <b id="pctOrbit">0%</b></span>
-        <span style="color:#f43f5e;">Escaped <b id="pctEscape">0%</b></span>
+  </div>
+
+  <div class="card glass">
+    <div class="card-h"><span>Worlds &amp; aftermath</span><span style="font-size:9px">click to follow</span></div>
+    <div class="pad">
+      <div id="worldRows"></div>
+      <div class="row" style="margin:7px 0 0"><b class="warn" style="font-size:10.5px" id="fateText">READY</b><span class="val" id="fateMass"></span></div>
+      <div class="bar"><i id="barM" style="background:#fb923c;width:100%"></i><i id="barO" style="background:#38bdf8;width:0"></i><i id="barE" style="background:#f43f5e;width:0"></i></div>
+      <div class="row" style="font-family:var(--mono);font-size:9.5px;margin:0">
+        <span style="color:#fb923c">Core <b id="pM">100%</b></span>
+        <span style="color:#38bdf8">Orbit <b id="pO">0%</b></span>
+        <span style="color:#f43f5e">Escaped <b id="pE">0%</b></span>
       </div>
     </div>
   </div>
 </section>
 
-<div class="canvas-hint" id="canvasHint">
-  Drag velocity arrow tips to aim · Scroll to zoom · Shift+Drag to sling a rogue planet · Space to Play/Pause
-</div>
-
-<!-- Bottom Playback Dock -->
-<div class="dock">
-  <button class="dock-btn primary" id="btnPlay">▶ Launch</button>
-  <button class="dock-btn" id="btnStep" title="Step 1 Frame">⏭</button>
-  <button class="dock-btn" id="btnReset" title="Reset Scenario (R)">↺ Reset</button>
-  <div class="speed-pills" id="speedPills">
-    <button class="speed-pill" data-speed="0.1">0.1×</button>
-    <button class="speed-pill" data-speed="0.35">0.35×</button>
-    <button class="speed-pill active" data-speed="1">1×</button>
-    <button class="speed-pill" data-speed="2.5">2.5×</button>
+<div class="study glass" id="study">
+  <h3 id="studyTitle">FROZEN AT IMPACT</h3>
+  <table id="studyTable"></table>
+  <div class="hint" id="studyNote"></div>
+  <div class="actions">
+    <button class="btn blue" id="bResume">▶ Resume in slow motion</button>
+    <button class="btn" id="bLook" style="width:auto;white-space:nowrap">Look around</button>
   </div>
-  <button class="dock-btn" id="btnCenter" title="Re-center Camera (C)">⌖ Fit</button>
 </div>
 
-<!-- Physics & Movie Breakdown Modal -->
-<div class="modal-backdrop" id="guideModal">
-  <div class="modal">
-    <div class="modal-head">
-      <h2>⚡ Avengers: Doomsday — The 3-Earth Incursion vs. Real Astrophysics</h2>
-      <button class="modal-close" id="btnCloseGuide">✕</button>
-    </div>
-    <div class="modal-body">
-      <h3>The Movie Scene (Avengers: Doomsday)</h3>
-      <p>
-        As the multiverse collapses through cascading <b>incursions</b>, only three Earths remain on a collision course:
-        <b style="color:var(--e616);">Earth-616</b> (the MCU Avengers),
-        <b style="color:var(--e828);">Earth-828</b> (the Fantastic Four's retro-futuristic world), and
-        <b style="color:var(--e10005);">Earth-10005</b> (the X-Men universe, which just survived an earlier 2-Earth incursion against Earth-1127 by detonating an antimatter bomb).
-        Reed Richards teams up with Victor von Doom to fire synchronized <b>plasma cannons</b> from all three Earths toward the convergence point to push the realities apart — until Doom sabotages the array, redirecting the collapse to shatter the remaining worlds and forge <b>Battleworld</b>.
-      </p>
+<div class="hintline">Drag arrow tips to aim · Scroll to zoom · Drag space to pan · Shift+drag to sling a world · Space to pause</div>
 
-      <h3>What Real Physics Actually Does Here</h3>
-      <div class="eq-grid">
-        <div class="eq-card">
-          <div class="eq-name">1. Free-Fall Impact Speed</div>
-          <div class="eq-math">v_imp = √(2GM⊕ / R⊕) = 11.2 km/s</div>
-          <div class="eq-note">Even if two Earths start completely motionless, mutual gravity slams them together at Mach 32 (~25,000 mph). Three Earths converging symmetrically hit even faster (~13.7 km/s pairwise)!</div>
-        </div>
-        <div class="eq-card">
-          <div class="eq-name">2. Roche Limit & Floating Debris</div>
-          <div class="eq-math">d_Roche ≈ 2.44 R⊕ ≈ 15,545 km</div>
-          <div class="eq-note">Long before the surfaces touch, opposing gravity cancels Earth's pull! At contact (d = 2R⊕), net gravity at the facing point drops to 0 m/s² — oceans, skyscrapers, and rock literally float upward into the crimson sky.</div>
-        </div>
-        <div class="eq-card">
-          <div class="eq-name">3. Gravitational Binding Energy</div>
-          <div class="eq-math">U⊕ = 3GM⊕² / 5R⊕ ≈ 2.24×10³² J</div>
-          <div class="eq-note">The energy required to completely unbind Earth into space. That's ~700 billion Chicxulub dinosaur-killing asteroids — or annihilating 1.25×10¹⁵ kg of pure antimatter (E = mc²).</div>
-        </div>
-        <div class="eq-card">
-          <div class="eq-name">4. Shock Heating & Magma</div>
-          <div class="eq-math">½v² / c_p ≈ 50,000 K peak</div>
-          <div class="eq-note">Planetary rock isn't rigid at 11+ km/s — it flows like a superheated fluid. Kinetic energy converts instantly into shock heat, turning crust into 10,000+ K glowing silicate plasma!</div>
-        </div>
-        <div class="eq-card">
-          <div class="eq-name">5. Why Plasma Cannons Are Wild</div>
-          <div class="eq-math">F = M⊕ · Δv / Δt</div>
-          <div class="eq-note">To deflect Earth by just 1 km/s in 1 hour takes ~1.6×10²⁴ N of thrust. Try the <b>Realistic</b> vs <b>Reed Spec</b> cannon buttons to feel planetary inertia!</div>
-        </div>
-        <div class="eq-card">
-          <div class="eq-name">6. 3-at-Once vs. 2-at-a-Time</div>
-          <div class="eq-math">3-Body Chaos</div>
-          <div class="eq-note">In a symmetric 3-way smash, momentum cancels into a violent starburst & molten super-Earth. In 2-at-a-time, the first crash creates a superheated fluid target — then Earth-828 carves a supersonic shockwave through it!</div>
-        </div>
+<nav class="dock glass">
+  <button class="primary" id="bPlay">▶ Launch</button>
+  <button id="bStep" title="Step one frame">⏭</button>
+  <button id="bReset" title="Rewind to the start (R)">↺ Reset</button>
+  <button id="bAim2" title="Rewind and aim by hand (A)">🎯 Aim</button>
+  <div class="speeds" id="speeds">
+    <button data-s="0.1">0.1×</button><button data-s="0.35">0.35×</button><button data-s="1" class="on">1×</button><button data-s="2.5">2.5×</button>
+  </div>
+  <button id="bFreeze" title="Pause automatically at the moment of impact (F)">⏸ at impact</button>
+  <button id="bFit" title="Fit everything on screen (C)">⌖ Fit</button>
+</nav>
+
+<div class="modal-bg" id="guide">
+  <div class="modal glass">
+    <div class="modal-h"><h2>⚡ The movie scene vs. real astrophysics</h2><button id="bCloseGuide">✕</button></div>
+    <div class="modal-b">
+      <h3>The setup (Avengers: Doomsday)</h3>
+      <p>Cascading <b>incursions</b> leave three Earths on a collision course: <b>616</b> (the Avengers), <b>828</b> (the Fantastic Four) and <b>10005</b> (the X-Men, fresh from surviving an incursion with Earth-1127 by setting off an antimatter bomb). Reed Richards and Victor von Doom build plasma cannons to push the worlds apart, until Doom sabotages them.</p>
+      <h3>What real physics does</h3>
+      <div class="eqs">
+        <div class="eq"><b>Free-fall speed</b><code>v = √(2G(M₁+M₂)/(R₁+R₂))</code><p>Two Earths released from rest hit at about 11 km/s. Jupiter pulls things in at about 60 km/s.</p></div>
+        <div class="eq"><b>Roche limit</b><code>d ≈ 2.44 R (ρ_big/ρ_small)^⅓</code><p>Inside it, tides beat self-gravity. That is why Saturn has rings instead of one more moon.</p></div>
+        <div class="eq"><b>Binding energy</b><code>U = ∫ G m(r) dm / r</code><p>The energy to pull a world completely apart. Earth: about 2.4×10³² J. Jupiter: about 2.6×10³⁶ J.</p></div>
+        <div class="eq"><b>Momentum is conserved</b><code>Σ m·v = constant</code><p>Collisions turn motion energy into heat, but the total momentum never changes. Watch the right-hand panel.</p></div>
+        <div class="eq"><b>Shock heating</b><code>ΔT ≈ ½v² / c</code><p>Ice turns to vapor at a few km/s. Rock needs roughly 7–11 km/s. Hydrogen takes far more energy per degree.</p></div>
+        <div class="eq"><b>Newton’s second law</b><code>a = F / M</code><p>The same cannon that shoves an Earth around barely tickles Jupiter, which has 318 times the mass.</p></div>
       </div>
-
-      <h3>Cool Experiments to Try</h3>
-      <p>
-        • <b>Zero Initial Speed:</b> Switch to Variables → set Approach Speed to <code>0 km/s</code> → hit Apply & Launch. Watch gravity alone do all the apocalyptic work.<br>
-        • <b>Make a Moon:</b> Pick <i>Grazing Moon-Maker</i> (42° offset) and watch a spiral arm of Earth crust peel off and self-gravitate into an orbiting molten moon!<br>
-        • <b>Turn Off Gravity Mid-Crash:</b> Pause right at impact, slide <i>Gravity Strength (G)</i> to <code>0.0×</code>, unpause, and see Newton's 1st Law fling the shattered mantle outward forever.<br>
-        • <b>Beat the Incursion:</b> Try <i>Plasma Defense</i> — can you time Reed's cannons early enough to deflect all 3 worlds into safe slingshots?
-      </p>
-      <p style="font-size:12px;color:var(--muted);margin-top:10px;">
-        Shortcuts: <span class="kbd">Space</span> Play/Pause · <span class="kbd">R</span> Reset · <span class="kbd">1</span>–<span class="kbd">7</span> Presets · <span class="kbd">P</span> Plasma Cannons · <span class="kbd">D</span> Doom Sabotage · <span class="kbd">B</span> Antimatter Bomb · <span class="kbd">C</span> Fit Camera
+      <h3>Experiments to try</h3>
+      <p>• Set approach speed to <b>0</b> and let gravity do all the work.<br>
+      • Turn on <b>Freeze at impact</b>, then compare the energy to the binding energy.<br>
+      • Fire a <b>dinosaur-killer</b> sized impactor (10⁻⁹ of binding) at Earth. Then try 1×.<br>
+      • Send a Moon into Jupiter and look for the scar. Then send Jupiter into Saturn.<br>
+      • Aim two worlds by hand so they just graze.</p>
+      <h3>How honest is this?</h3>
+      <p>It is a flat, two-dimensional toy made of a few hundred particles per world. Masses, radii, layer structure, binding energies and atmosphere-loss estimates come from real data and published formulas. Temperatures, vapor and fragment shapes are approximations chosen to look right. Crusts are drawn much thicker than real ones, black-hole capture zones are enormously exaggerated, and giant planets are stiffer than the real thing. Sources are in <a href="RESEARCH.md">RESEARCH.md</a>.</p>
+      <p style="margin-top:10px;font-size:12px;color:var(--muted)">
+        <span class="kbd">Space</span> play/pause · <span class="kbd">R</span> reset · <span class="kbd">A</span> aim · <span class="kbd">F</span> freeze at impact · <span class="kbd">1</span>–<span class="kbd">0</span> scenarios · <span class="kbd">P</span> cannons · <span class="kbd">D</span> sabotage · <span class="kbd">B</span> core bomb · <span class="kbd">C</span> fit · <span class="kbd">H</span> controls · <span class="kbd">M</span> sound · <span class="kbd">Esc</span> put the weapon away
       </p>
     </div>
   </div>
 </div>
 
+<script src="shared/data.js"></script>
+<script src="shared/sim.js"></script>
+<script src="shared/render.js"></script>
+<script src="shared/app.js"></script>
 <script>
 (() => {
   'use strict';
+  const { U, BODIES, BODY_ORDER, PRESETS, SLOTS, MATERIALS, formatSci, formatNum } = Lab.data;
+  const $ = id => document.getElementById(id);
+  const all = sel => [...document.querySelectorAll(sel)];
 
-  // =========================================================================
-  // PHYSICAL CONSTANTS & UNIT CONVERSIONS
-  // Normalized gravitational units:
-  //   Length: 1 unit = R_earth = 6,371 km
-  //   Mass:   1 unit = M_earth = 5.972e24 kg
-  //   G_sim:  1.0 (scaled by user gravityMult)
-  //   Time:   T0 = sqrt(R_earth^3 / (G * M_earth)) = 805.5 s (~13.425 min)
-  //   Vel:    V0 = sqrt(G * M_earth / R_earth) = 7.9095 km/s
-  //   Energy: E0 = G * M_earth^2 / R_earth = 3.736e32 J
-  //   Earth Gravitational Binding Energy U_earth = 0.6 * E0 = 2.242e32 J
-  // =========================================================================
-  const R_EARTH_KM = 6371;
-  const T0_SEC = 805.5;
-  const V0_KMS = 7.9095;
-  const E0_E32J = 3.736;        // in units of 10^32 Joules
-  const U_EARTH_SIM = 0.6;      // 2.242e32 J in sim energy units
-  const CHICX_E32J = 3.0e-9;    // Chicxulub ~3e23 J = 3e-9 * 10^32 J
-  const ROCHE_FACTOR = 2.44;    // Fluid Roche limit in planetary radii
-
-  // =========================================================================
-  // SCENARIO PRESETS
-  // =========================================================================
-  const PRESETS = [
-    {
-      id: 'triple',
-      name: '3 at Once: Triple Incursion',
-      tag: '3-Way',
-      tagClass: 'triple',
-      desc: 'Earth-616, Earth-828, and Earth-10005 converge simultaneously at 120° — the Doomsday climax.',
-      approach: 4.5,
-      angle: 0,
-      stagger: 0,
-      dist: 7.2,
-      masses: [1.0, 1.0, 1.0],
-      mode: 'triple'
-    },
-    {
-      id: 'staggered',
-      name: '2 at a Time: Staggered Doom',
-      tag: '2+1 Wave',
-      tagClass: 'double',
-      desc: 'Earth-616 & Earth-10005 smash first; Earth-828 plows straight into the molten wreckage.',
-      approach: 5.5,
-      angle: 6,
-      stagger: 5.5,
-      dist: 6.4,
-      masses: [1.0, 1.0, 1.0],
-      mode: 'staggered'
-    },
-    {
-      id: 'classic2',
-      name: 'Classic 2-Earth Incursion',
-      tag: '2 Worlds',
-      tagClass: 'double',
-      desc: 'Earth-10005 vs Earth-1127 head-on incursion. Cleanest testbed for Roche tides & impact physics.',
-      approach: 3.5,
-      angle: 0,
-      stagger: 0,
-      dist: 7.5,
-      masses: [1.0, 0, 1.0],
-      mode: 'double'
-    },
-    {
-      id: 'grazing',
-      name: 'Grazing Moon-Maker (3-Way)',
-      tag: 'Oblique',
-      tagClass: 'chaos',
-      desc: '42° off-center glancing blows shear off incandescent spiral arms that coalesce into orbiting moons.',
-      approach: 6.0,
-      angle: 42,
-      stagger: 2.0,
-      dist: 7.5,
-      masses: [1.0, 1.0, 1.0],
-      mode: 'triple'
-    },
-    {
-      id: 'slingshot',
-      name: '3-Body Tidal Slingshot',
-      tag: 'Chaos',
-      tagClass: 'chaos',
-      desc: 'High tangential speed sends all three Earths whipping through each other’s Roche limits!',
-      approach: 8.0,
-      angle: 64,
-      stagger: 0,
-      dist: 7.6,
-      masses: [1.0, 1.1, 0.9],
-      mode: 'triple'
-    },
-    {
-      id: 'binary',
-      name: 'Binary Pair + Rogue 3rd Earth',
-      tag: '2+1 Orbit',
-      tagClass: 'chaos',
-      desc: 'Earth-616 & Earth-828 dance in tight binary orbit while Earth-10005 plunges in at Mach 40.',
-      approach: 10.5,
-      angle: 14,
-      stagger: 0,
-      dist: 8.2,
-      masses: [1.0, 1.0, 1.2],
-      mode: 'binary'
-    },
-    {
-      id: 'defense',
-      name: 'Plasma Deflection Challenge',
-      tag: 'Reed Plan',
-      tagClass: 'tech',
-      desc: 'Slow 8-hour drift! Hit [P] early to fire Reed’s plasma cannons and try to save all 3 Earths.',
-      approach: 1.0,
-      angle: 12,
-      stagger: 0,
-      dist: 8.8,
-      masses: [1.0, 1.0, 1.0],
-      mode: 'triple'
+  const app = Lab.app.create({
+    canvas: $('gl'), overlay: $('overlay'),
+    insets: () => {
+      const panel = !$('sidebar').classList.contains('collapsed'), hud = app.opts.hud !== false;
+      return { left: panel ? 340 : 20, right: hud ? 310 : 20, top: 120, bottom: 110 };
     }
-  ];
+  });
+  if (!app) { $('nogl').style.display = 'grid'; return; }
+  const { sim, cfg, opts, state } = app;
+  opts.hud = true;
+  window.__lab = app;
 
-  const PLANET_THEMES = [
-    {
-      id: 0, name: 'Earth-616', sub: 'MCU Avengers',
-      accent: '#38bdf8', atmo: [56, 189, 248],
-      ocean: [24, 98, 188], land: [52, 168, 102], landAlt: [110, 178, 92], ice: [226, 242, 255],
-      mantle: [158, 62, 34], core: [232, 178, 86], seed: 1.37
-    },
-    {
-      id: 1, name: 'Earth-828', sub: 'Fantastic Four',
-      accent: '#f59e0b', atmo: [96, 198, 255],
-      ocean: [18, 128, 162], land: [216, 168, 72], landAlt: [74, 174, 132], ice: [234, 246, 255],
-      mantle: [168, 72, 36], core: [246, 194, 96], seed: 4.19
-    },
-    {
-      id: 2, name: 'Earth-10005', sub: 'X-Men Universe',
-      accent: '#f43f5e', atmo: [244, 114, 146],
-      ocean: [36, 74, 148], land: [122, 148, 78], landAlt: [168, 116, 68], ice: [220, 232, 246],
-      mantle: [148, 52, 38], core: [236, 166, 92], seed: 7.83
-    },
-    {
-      id: 3, name: 'Rogue Earth', sub: 'Multiversal Anomaly',
-      accent: '#a78bfa', atmo: [167, 139, 250],
-      ocean: [48, 72, 156], land: [140, 112, 196], landAlt: [88, 164, 148], ice: [235, 232, 255],
-      mantle: [145, 58, 64], core: [238, 186, 110], seed: 11.4
+  let slot = 0;                 // world being edited in the Worlds tab
+  let bombTarget = 2;
+  let history = [];
+  let lastSimTime = -1;
+
+  /* ---------- worlds tab ---------- */
+  const thumb = t => app.renderer.thumbnail(t, 96);
+  function paintThumb(canvas, type) {
+    canvas.width = canvas.height = 96;
+    canvas.getContext('2d').drawImage(thumb(type), 0, 0);
+  }
+
+  const picker = $('picker');
+  for (const key of BODY_ORDER) {
+    const b = document.createElement('button');
+    b.className = 'pick'; b.dataset.type = key; b.title = BODIES[key].fact;
+    b.innerHTML = `<canvas></canvas><span>${BODIES[key].name}</span>`;
+    b.onclick = () => {
+      cfg.slots[slot] = { type: key, massScale: 1 };
+      cfg.aims = [null, null, null];
+      app.build(state.running);
+    };
+    picker.appendChild(b);
+  }
+  for (const b of picker.children) paintThumb(b.querySelector('canvas'), b.dataset.type);
+
+  function renderSlots() {
+    const box = $('slots');
+    box.innerHTML = '';
+    cfg.slots.forEach((s, i) => {
+      const def = BODIES[s.type], who = SLOTS[i], off = cfg.mode === 'double' && i === 2;
+      const role = off ? 'sits this one out' : (cfg.mode === 'staggered' && i === 2 ? 'arrives late' : who.sub);
+      const b = document.createElement('button');
+      b.className = 'slot' + (i === slot ? ' sel' : '') + (off ? ' off' : '');
+      b.style.setProperty('--c', who.accent);
+      b.innerHTML = `<canvas></canvas><div><b>${def.name}-${who.universe}</b><small>${role}${s.massScale !== 1 ? ` · ${s.massScale.toFixed(2)}× mass` : ''}</small></div><span class="tag" style="color:${who.accent}">${'ABC'[i]}</span>`;
+      paintThumb(b.querySelector('canvas'), s.type);
+      b.onclick = () => { slot = i; renderSlots(); };
+      box.appendChild(b);
+    });
+    const s = cfg.slots[slot];
+    for (const b of picker.children) b.classList.toggle('on', b.dataset.type === s.type);
+    $('massLabel').innerHTML = `Mass of world ${'ABC'[slot]}`;
+    $('sMass').value = s.massScale;
+    $('sMass').style.setProperty('--c', SLOTS[slot].accent);
+    $('massVal').textContent = `${s.massScale.toFixed(2)}× · ${massText(BODIES[s.type].M * s.massScale)}`;
+    drawCutaway(s.type, s.massScale);
+  }
+  const massText = m => m >= 10 ? `${m.toFixed(0)} M⊕` : m >= 0.1 ? `${m.toFixed(2)} M⊕` : `${m.toFixed(3)} M⊕`;
+
+  function drawCutaway(type, massScale) {
+    const def = BODIES[type];
+    const c = $('cutaway').getContext('2d'), W = 600, H = 340;
+    c.clearRect(0, 0, W, H);
+    const cx = 160, cy = 170, R = 150;
+    // outer surface portrait with a wedge cut away to show the layers
+    c.drawImage(app.renderer.thumbnail(type, 400), cx - R / (def.ringSystem ? 0.43 : 0.8), cy - R / (def.ringSystem ? 0.43 : 0.8), 2 * R / (def.ringSystem ? 0.43 : 0.8), 2 * R / (def.ringSystem ? 0.43 : 0.8));
+    const layers = def.layers;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const m = MATERIALS[layers[i].mat];
+      const r = R * Math.min(1, layers[i].to);
+      c.beginPath(); c.moveTo(cx, cy);
+      c.arc(cx, cy, r, -Math.PI * 0.5, Math.PI * 0.25);
+      c.closePath();
+      const g = c.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const [a, b, d] = m.color;
+      g.addColorStop(0, `rgb(${Math.min(255, a + 40)},${Math.min(255, b + 40)},${Math.min(255, d + 40)})`);
+      g.addColorStop(1, `rgb(${a},${b},${d})`);
+      c.fillStyle = g; c.fill();
+      c.strokeStyle = 'rgba(5,8,16,0.8)'; c.lineWidth = 2; c.stroke();
     }
+    // labels, outermost first
+    const list = [...layers].reverse();
+    c.textBaseline = 'middle'; c.textAlign = 'left';
+    list.forEach((l, i) => {
+      const idx = layers.length - 1 - i;
+      const inner = idx > 0 ? layers[idx - 1].to : 0;
+      const rr = R * (inner + Math.min(1, l.to)) / 2;
+      const ang = -Math.PI * 0.28 + i * 0.22;
+      const px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr;
+      const ly = 50 + i * 100;
+      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(px, py); c.lineTo(318, ly); c.lineTo(330, ly); c.stroke();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(px, py, 3.5, 0, 7); c.fill();
+      c.font = '700 21px sans-serif';
+      const words = l.name.split(' ');
+      const lines = [''];
+      for (const w of words) {
+        const t = (lines[lines.length - 1] + ' ' + w).trim();
+        if (c.measureText(t).width > 260 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t;
+      }
+      lines.forEach((t, k) => c.fillText(t, 338, ly - 10 + k * 22));
+      c.font = '17px sans-serif'; c.fillStyle = '#8ea2c7';
+      const km = (Math.min(1, l.to) - inner) * def.radiusKm * Math.cbrt(massScale);
+      c.fillText(`~${Math.round(km).toLocaleString()} km · ~${l.rho.toLocaleString()} kg/m³`, 338, ly - 10 + lines.length * 22);
+    });
+    $('insideTitle').textContent = `Inside ${def.name}`;
+    const kg = def.massKg * massScale, km = def.radiusKm * Math.cbrt(massScale);
+    const U0 = def.bindingJ * Math.pow(massScale, 5 / 3);
+    const facts = [
+      ['Mass', `${formatSci(kg)} kg`], ['Radius', `${Math.round(km).toLocaleString()} km`],
+      ['Density', `${def.density.toLocaleString()} kg/m³`], ['Escape speed', `${(def.escKms * Math.cbrt(massScale)).toFixed(1)} km/s`],
+      ['Binding energy', `${formatSci(U0)} J`], ['Surface gravity', `${(9.81 * def.M / def.R ** 2 * Math.cbrt(massScale)).toFixed(1)} m/s²`]
+    ];
+    $('facts').innerHTML = facts.map(([k, v]) => `<div><div class="k">${k}</div><div class="v" style="font-size:11.5px">${v}</div></div>`).join('');
+    $('factText').innerHTML = `${def.fact}<br><b style="color:#fda4af">In a crash:</b> ${def.breakup}${def.atmosphere ? `<br><b style="color:#bae6fd">Air:</b> ${def.atmosphere.note}.` : ''}`;
+  }
+
+  function renderForecast() {
+    const f = state.forecast;
+    if (!f) return;
+    $('fcOutcome').textContent = f.outcome;
+    $('fcOutcome').className = 'big ' + (f.outcome === 'SHATTER' || f.outcome === 'SWALLOWED' ? 'hot' : f.outcome === 'MERGER' ? 'cool' : 'warn');
+    $('fcSpeed').textContent = `A vs B: ${f.vImp.toFixed(1)} km/s`;
+    $('fcDetail').innerHTML = `${f.detail}<br>Impact energy ≈ <b>${formatSci(f.energyJ)} J</b> = <b>${f.ratio >= 100 ? formatNum(f.ratio) : f.ratio.toFixed(1)}×</b> ${f.small.name}’s binding energy.`;
+  }
+
+  $('sMass').oninput = e => {
+    cfg.slots[slot].massScale = +e.target.value;
+    $('massVal').textContent = `${(+e.target.value).toFixed(2)}× · ${massText(BODIES[cfg.slots[slot].type].M * +e.target.value)}`;
+  };
+  $('sMass').onchange = () => app.build(state.running);
+  $('bEarths').onclick = () => {
+    cfg.slots = [0, 1, 2].map(() => ({ type: 'earth', massScale: 1 }));
+    cfg.aims = [null, null, null];
+    app.build(state.running);
+  };
+  all('#modeSeg button').forEach(b => b.onclick = () => {
+    cfg.mode = b.dataset.mode;
+    cfg.stagger = cfg.mode === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0;
+    cfg.aims = [null, null, null];
+    app.build(true);
+  });
+  $('bAim').onclick = $('bAim2').onclick = () => app.aimMode();
+
+  /* ---------- scenarios ---------- */
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'preset'; b.dataset.id = p.id;
+    b.innerHTML = `<div><b>${p.key ? `<span class="kbd">${p.key}</span> ` : ''}${p.name}</b><span class="t ${p.tagClass}">${p.tag}</span></div><p>${p.desc}</p>`;
+    b.onclick = () => app.loadPreset(p.id, true);
+    $(p.group === 'move' ? 'movePresets' : 'storyPresets').appendChild(b);
+  }
+
+  /* ---------- variables ---------- */
+  const setup = [
+    ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`],
+    ['sAngle', 'angle', 'vAngle', v => `${v}° ${v === 0 ? '(head-on)' : v < 30 ? '(off-centre)' : v < 55 ? '(grazing)' : '(near miss)'}`],
+    ['sStagger', 'stagger', 'vStagger', v => `${v.toFixed(1)} R⊕`],
+    ['sDist', 'dist', 'vDist', v => `${v.toFixed(1)}`]
   ];
-
-  // =========================================================================
-  // PARTICLE PHYSICS ENGINE (Flat TypedArrays for 60 FPS Exact N-Body + DEM)
-  // =========================================================================
-  const MAX_PARTICLES = 1600;
-  const RINGS_PER_PLANET = 7; // 1 + 6*(1..7) = 169 particles per planet
-
-  const state = {
-    n: 0,
-    px: new Float64Array(MAX_PARTICLES),
-    py: new Float64Array(MAX_PARTICLES),
-    vx: new Float64Array(MAX_PARTICLES),
-    vy: new Float64Array(MAX_PARTICLES),
-    ax: new Float64Array(MAX_PARTICLES),
-    ay: new Float64Array(MAX_PARTICLES),
-    mass: new Float64Array(MAX_PARTICLES),
-    rad: new Float64Array(MAX_PARTICLES),
-    temp: new Float64Array(MAX_PARTICLES), // Kelvin
-    planetId: new Int8Array(MAX_PARTICLES),
-    layer: new Uint8Array(MAX_PARTICLES),  // 0=core, 1=mantle, 2=crust
-    colR: new Uint8Array(MAX_PARTICLES),
-    colG: new Uint8Array(MAX_PARTICLES),
-    colB: new Uint8Array(MAX_PARTICLES),
-
-    // Tracked bodies metadata (up to 8 worlds including slung rogues)
-    bodies: [],
-    sparks: [],
-    shockRings: [],
-    energyHistory: [],
-
-    // Simulation clock & metrics
-    simTime: 0,
-    running: false,
-    timeScale: 1.0,
-    gravityMult: 1.0,
-    elasticity: 0.12,
-    peakRelSpeedKms: 0,
-    peakTempK: 288,
-    totalHeatSim: 0,
-    keSim: 0,
-    peSim: 0,
-    initialPeSim: 0,
-    phase: 'READY',
-    rocheBreached: false,
-    impacted: false,
-
-    // Active Interventions
-    plasmaActive: false,
-    plasmaTimer: 0,
-    plasmaPower: 1.8,
-    doomSabotage: false,
-    doomTimer: 0,
-    bombTarget: 2,
-    spawnMass: 1.0,
-    slingMode: false,
-
-    // Current setup parameters
-    currentPreset: 'triple',
-    setupApproach: 4.5,
-    setupAngle: 0,
-    setupStagger: 0,
-    setupDist: 7.2,
-    setupMasses: [1.0, 1.0, 1.0],
-
-    // Visual toggles
-    opts: {
-      gravityGrid: true,
-      rocheRings: true,
-      vectors: true,
-      trails: true,
-      labels: true,
-      hudRight: true,
-      autoSlowMo: true,
-      heatMap: true
-    },
-    slowMoPulse: 0,
-    fate: { mergedPct: 100, orbitPct: 0, escPct: 0, coreMass: 3.0, verdict: 'PRE-IMPACT APPROACH' },
-
-    // Camera
-    camX: 0,
-    camY: 0,
-    zoom: 34, // pixels per R_earth
-    targetZoom: 34,
-    camMode: 'com', // 'com', '0', '1', '2', 'free'
-    screenShake: 0,
-    flashAlpha: 0,
-    flashColor: '#ffffff'
+  const syncSliders = () => setup.forEach(([id, key, out, fmt]) => { $(id).value = cfg[key]; $(out).textContent = fmt(cfg[key]); });
+  setup.forEach(([id, key, out, fmt]) => {
+    $(id).oninput = e => {
+      cfg[key] = +e.target.value; $(out).textContent = fmt(cfg[key]);
+      app.updateForecast(); renderForecast();
+    };
+    $(id).onchange = () => { cfg.aims = [null, null, null]; app.build(state.running); };
+  });
+  const setG = v => { sim.settings.gravity = v; $('vGravity').textContent = `${v.toFixed(2)}×`; app.updateForecast(); renderForecast(); };
+  $('sGravity').oninput = e => setG(+e.target.value);
+  $('sElastic').oninput = e => {
+    const v = +e.target.value;
+    sim.settings.elasticity = v;
+    $('vElastic').textContent = `${v.toFixed(2)} (${v < 0.25 ? 'rocky' : v < 0.65 ? 'bouncy' : 'billiards'})`;
   };
 
-  // =========================================================================
-  // PROCEDURAL WEB AUDIO SYNTHESIZER (Zero External Files)
-  // =========================================================================
-  const audio = {
-    enabled: false,
-    ctx: null,
-    droneOsc: null,
-    droneGain: null,
-    droneFilter: null,
-    init() {
-      if (this.ctx) return;
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      this.ctx = new AC();
-      this.droneOsc = this.ctx.createOscillator();
-      this.droneFilter = this.ctx.createBiquadFilter();
-      this.droneGain = this.ctx.createGain();
-      this.droneOsc.type = 'sawtooth';
-      this.droneOsc.frequency.value = 38;
-      this.droneFilter.type = 'lowpass';
-      this.droneFilter.frequency.value = 90;
-      this.droneGain.gain.value = 0.0;
-      this.droneOsc.connect(this.droneFilter);
-      this.droneFilter.connect(this.droneGain);
-      this.droneGain.connect(this.ctx.destination);
-      this.droneOsc.start();
-    },
-    toggle() {
-      this.enabled = !this.enabled;
-      if (this.enabled) {
-        this.init();
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
-      } else if (this.droneGain && this.ctx) {
-        this.droneGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-      }
-      return this.enabled;
-    },
-    updateDrone(tension) {
-      if (!this.enabled || !this.ctx || !this.droneGain) return;
-      const t = this.ctx.currentTime;
-      const clamped = Math.max(0, Math.min(1, tension));
-      this.droneOsc.frequency.setTargetAtTime(36 + clamped * 44, t, 0.12);
-      this.droneFilter.frequency.setTargetAtTime(75 + clamped * 280, t, 0.12);
-      this.droneGain.gain.setTargetAtTime(state.running ? clamped * 0.075 : 0, t, 0.15);
-    },
-    playBoom(intensity = 1.0) {
-      if (!this.enabled || !this.ctx) return;
-      const t = this.ctx.currentTime;
-      const mag = Math.min(1.5, Math.max(0.2, intensity));
-      // Deep sub drop
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(110 * mag, t);
-      osc.frequency.exponentialRampToValueAtTime(22, t + 1.1);
-      gain.gain.setValueAtTime(0.28 * mag, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 1.35);
-
-      // Filtered noise shockwave crackle
-      const bufSize = this.ctx.sampleRate * 0.9;
-      const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = buf;
-      const filt = this.ctx.createBiquadFilter();
-      filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(900 * mag, t);
-      filt.frequency.exponentialRampToValueAtTime(120, t + 0.85);
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.22 * mag, t);
-      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-      noise.connect(filt);
-      filt.connect(ng);
-      ng.connect(this.ctx.destination);
-      noise.start(t);
-    },
-    playBeam(isDoom = false) {
-      if (!this.enabled || !this.ctx) return;
-      const t = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = isDoom ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(isDoom ? 160 : 280, t);
-      osc.frequency.exponentialRampToValueAtTime(isDoom ? 95 : 520, t + 0.45);
-      gain.gain.setValueAtTime(0.11, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.52);
-    }
-  };
-
-  // =========================================================================
-  // PLANET BUILDER (Concentric Hex Lattice with Realistic Continents & Layers)
-  // =========================================================================
-  function pseudoNoise2D(x, y, seed) {
-    const s1 = Math.sin(x * 3.1 + seed) * Math.cos(y * 2.9 - seed * 0.7);
-    const s2 = Math.sin((x * 5.7 - y * 4.3) + seed * 1.9) * 0.5;
-    const s3 = Math.cos((x * 9.2 + y * 8.1) - seed * 2.3) * 0.25;
-    return s1 + s2 + s3;
+  function syncOpts() {
+    all('[data-opt]').forEach(c => c.classList.toggle('on', !!opts[c.dataset.opt]));
+    $('bFreeze').classList.toggle('on', opts.freeze);
+    $('hud').style.display = opts.hud ? 'flex' : 'none';
   }
+  const toggleOpt = k => { opts[k] = !opts[k]; if (k === 'freeze' && opts[k]) state.frozeThisRun = false; syncOpts(); };
+  all('[data-opt]').forEach(c => c.onclick = () => toggleOpt(c.dataset.opt));
+  $('bFreeze').onclick = () => toggleOpt('freeze');
 
-  function addPlanet(cx, cy, vx, vy, totalMass, themeIndex, customName = null, spin = 0.08) {
-    const R = Math.cbrt(totalMass); // Constant rocky density R = M^(1/3)
-    const rings = RINGS_PER_PLANET;
-    const count = 1 + 3 * rings * (rings + 1); // 169 particles
-    if (state.n + count > MAX_PARTICLES) return null;
+  const syncCam = () => all('[data-cam]').forEach(p => p.classList.toggle('on', String(app.cam.follow) === p.dataset.cam));
+  all('[data-cam]').forEach(p => p.onclick = () => {
+    if (p.dataset.cam === 'com') app.fitView();
+    else app.follow(p.dataset.cam === 'free' ? 'free' : +p.dataset.cam);
+  });
 
-    const theme = PLANET_THEMES[themeIndex % PLANET_THEMES.length];
-    const bodyIdx = state.bodies.length;
-    const dr = R / (rings + 0.45);
-    const pRad = dr * 0.50;
-
-    // Real planetary differentiation: dense iron core (1.85x), silicate mantle (1.0x), crust/oceans (0.65x)
-    const rawPts = [];
-    let weightSum = 0;
-    const collectPt = (lx, ly, rNorm) => {
-      const layer = rNorm < 0.34 ? 0 : (rNorm < 0.72 ? 1 : 2);
-      const w = layer === 0 ? 1.85 : (layer === 1 ? 1.0 : 0.65);
-      weightSum += w;
-      rawPts.push({ lx, ly, rNorm, layer, w });
-    };
-    collectPt(0, 0, 0);
-    for (let k = 1; k <= rings; k++) {
-      const r = k * dr;
-      const num = 6 * k;
-      const angleOffset = (k % 2) * (Math.PI / num);
-      for (let j = 0; j < num; j++) {
-        const a = (j / num) * Math.PI * 2 + angleOffset;
-        collectPt(Math.cos(a) * r, Math.sin(a) * r, r / R);
-      }
-    }
-
-    const startIdx = state.n;
-
-    for (const pt of rawPts) {
-      const idx = state.n++;
-      const { lx, ly, rNorm, layer, w } = pt;
-      state.px[idx] = cx + lx;
-      state.py[idx] = cy + ly;
-      // Rigid body rotation velocity v = v_cm + omega x r
-      state.vx[idx] = vx - spin * ly;
-      state.vy[idx] = vy + spin * lx;
-      state.ax[idx] = 0;
-      state.ay[idx] = 0;
-      state.mass[idx] = totalMass * (w / weightSum);
-      state.rad[idx] = pRad;
-      state.temp[idx] = layer === 0 ? 520 : (layer === 1 ? 360 : 288);
-      state.planetId[idx] = bodyIdx;
-      state.layer[idx] = layer;
-
-      if (layer === 0) {
-        state.colR[idx] = theme.core[0];
-        state.colG[idx] = theme.core[1];
-        state.colB[idx] = theme.core[2];
-      } else if (layer === 1) {
-        state.colR[idx] = theme.mantle[0];
-        state.colG[idx] = theme.mantle[1];
-        state.colB[idx] = theme.mantle[2];
-      } else {
-        const nx = lx / R;
-        const ny = ly / R;
-        const h = pseudoNoise2D(nx, ny, theme.seed);
-        if (Math.abs(ny) > 0.88 && h > -0.3) {
-          state.colR[idx] = theme.ice[0];
-          state.colG[idx] = theme.ice[1];
-          state.colB[idx] = theme.ice[2];
-        } else if (h > 0.14) {
-          const mix = h > 0.52 ? theme.landAlt : theme.land;
-          state.colR[idx] = mix[0];
-          state.colG[idx] = mix[1];
-          state.colB[idx] = mix[2];
-        } else {
-          state.colR[idx] = theme.ocean[0];
-          state.colG[idx] = theme.ocean[1];
-          state.colB[idx] = theme.ocean[2];
-        }
-      }
-    }
-
-    const body = {
-      id: bodyIdx,
-      name: customName || theme.name,
-      sub: theme.sub,
-      theme,
-      initialMass: totalMass,
-      initialR: R,
-      startIdx,
-      endIdx: state.n,
-      // Live tracked centroid & stats (updated every tick from core + intact particles)
-      cx, cy, vx, vy,
-      intactFrac: 1.0,
-      avgTemp: 288,
-      destroyed: false,
-      trail: []
-    };
-    state.bodies.push(body);
-    return body;
+  /* ---------- weapons ---------- */
+  let weaponChoice = 'impactor';
+  function renderWeapon() {
+    const w = app.WEAPONS[weaponChoice], s = $('sPower');
+    s.min = w.min; s.max = w.max; s.step = w.step;
+    s.value = state.weapon.power[weaponChoice];
+    const r = app.weaponReadout(weaponChoice);
+    $('wName').textContent = `${w.icon} ${w.name}`;
+    $('wTitle').textContent = r.title;
+    $('wLines').innerHTML = r.lines.join('<br>');
+    all('#weaponSeg button').forEach(b => b.classList.toggle('on', b.dataset.w === weaponChoice));
+    const armed = state.weapon.type === weaponChoice;
+    $('bArm').classList.toggle('on', armed);
+    $('bArm').textContent = armed ? 'ARMED — click a planet (Esc to stop)' : 'Arm — then click a planet';
   }
-
-  // =========================================================================
-  // SCENARIO LOADER
-  // =========================================================================
-  function loadScenario(presetId, useCustomParams = false) {
-    const preset = PRESETS.find(p => p.id === presetId) || PRESETS[0];
-    state.currentPreset = preset.id;
-
-    if (!useCustomParams) {
-      state.setupApproach = preset.approach;
-      state.setupAngle = preset.angle;
-      state.setupStagger = preset.stagger;
-      state.setupDist = preset.dist;
-      state.setupMasses = [...preset.masses];
-      syncSlidersToState();
-    }
-
-    // Reset simulation buffers
-    state.n = 0;
-    state.bodies = [];
-    state.sparks = [];
-    state.shockRings = [];
-    state.energyHistory = [];
-    state.simTime = 0;
-    state.peakRelSpeedKms = 0;
-    state.peakTempK = 288;
-    state.totalHeatSim = 0;
-    state.phase = 'READY';
-    state.rocheBreached = false;
-    state.impacted = false;
-    state.slowMoPulse = 0;
-    state.plasmaActive = false;
-    state.plasmaTimer = 0;
-    state.doomSabotage = false;
-    state.doomTimer = 0;
-    state.screenShake = 0;
-    state.flashAlpha = 0;
-
-    const vMag = state.setupApproach / V0_KMS;
-    const angleRad = (state.setupAngle * Math.PI) / 180;
-    const D = state.setupDist;
-    const m0 = state.setupMasses[0];
-    const m1 = state.setupMasses[1];
-    const m2 = state.setupMasses[2];
-
-    if (preset.mode === 'double') {
-      // Classic 2-Earth Incursion: Earth-616 (or 10005) vs Earth-1127
-      const half = D * 0.65;
-      const vx0 = Math.cos(angleRad) * vMag;
-      const vy0 = Math.sin(angleRad) * vMag;
-      addPlanet(-half, 0, vx0, vy0, Math.max(0.2, m0), 0, 'Earth-616', 0.12);
-      addPlanet(half, 0, -vx0, -vy0, Math.max(0.2, m2), 2, 'Earth-10005', -0.10);
-    } else if (preset.mode === 'binary') {
-      // Earth-616 & Earth-828 in circular binary orbit around (-2.2, 0), Earth-10005 incoming from right
-      const sep = 3.2;
-      const mBin = Math.max(0.2, m0) + Math.max(0.2, m1);
-      const r0 = sep * (Math.max(0.2, m1) / mBin);
-      const r1 = sep * (Math.max(0.2, m0) / mBin);
-      const vOrb = Math.sqrt((state.gravityMult || 1) * mBin / sep);
-      const v0 = vOrb * (Math.max(0.2, m1) / mBin);
-      const v1 = vOrb * (Math.max(0.2, m0) / mBin);
-      const binShiftX = -2.2;
-      addPlanet(binShiftX, -r0, v0, 0, Math.max(0.2, m0), 0, 'Earth-616', 0.14);
-      addPlanet(binShiftX, r1, -v1, 0, Math.max(0.2, m1), 1, 'Earth-828', 0.14);
-      const rogueX = D + 2.2;
-      const rogueY = Math.sin(angleRad) * 4.5;
-      addPlanet(rogueX, rogueY, -vMag * 1.15, -Math.sin(angleRad) * vMag * 0.35, Math.max(0.2, m2), 2, 'Earth-10005', -0.16);
-    } else if (preset.mode === 'staggered') {
-      // 2-at-a-Time: 616 & 10005 collide first, 828 arrives later from above-right
-      const dPair = D * 0.58;
-      const vx0 = Math.cos(angleRad) * vMag;
-      const vy0 = Math.sin(angleRad) * vMag;
-      addPlanet(-dPair, 0.3, vx0, vy0 * 0.5, Math.max(0.2, m0), 0, 'Earth-616', 0.12);
-      addPlanet(dPair, -0.3, -vx0, -vy0 * 0.5, Math.max(0.2, m2), 2, 'Earth-10005', -0.11);
-      // 3rd Earth (Earth-828) staggered behind
-      const d3 = D * 0.72 + Math.max(2.0, state.setupStagger);
-      const a3 = -Math.PI * 0.48;
-      const tx = -Math.cos(a3), ty = -Math.sin(a3);
-      const px = -ty, py = tx;
-      addPlanet(
-        Math.cos(a3) * d3, Math.sin(a3) * d3,
-        (tx * Math.cos(angleRad * 0.5) + px * Math.sin(angleRad * 0.5)) * vMag * 1.15,
-        (ty * Math.cos(angleRad * 0.5) + py * Math.sin(angleRad * 0.5)) * vMag * 1.15,
-        Math.max(0.2, m1), 1, 'Earth-828', 0.10
-      );
-    } else {
-      // 3-at-Once Symmetric (or staggered if user dragged Stagger slider!)
-      const angles = [Math.PI * 0.833, -Math.PI * 0.5, Math.PI * 0.167]; // 616 bottom-left, 828 top, 10005 bottom-right
-      const masses = [Math.max(0.2, m0), Math.max(0.2, m1), Math.max(0.2, m2)];
-      const names = ['Earth-616', 'Earth-828', 'Earth-10005'];
-      const spins = [0.11, -0.09, 0.13];
-
-      for (let b = 0; b < 3; b++) {
-        const extra = (b === 1) ? state.setupStagger : 0;
-        const dist = D * 0.72 + extra;
-        const a = angles[b];
-        const rx = Math.cos(a) * dist;
-        const ry = Math.sin(a) * dist;
-        // Unit vector pointing inward toward origin, rotated by angleRad for grazing/slingshot
-        const ix = -Math.cos(a);
-        const iy = -Math.sin(a);
-        const vx = (ix * Math.cos(angleRad) - iy * Math.sin(angleRad)) * vMag;
-        const vy = (ix * Math.sin(angleRad) + iy * Math.cos(angleRad)) * vMag;
-        addPlanet(rx, ry, vx, vy, masses[b], b, names[b], spins[b]);
-      }
-    }
-
-    // Shift into center-of-mass rest frame so total momentum is clean
-    centerMomentumFrame();
-
-    // Pre-compute initial accelerations & energies
-    computeForcesAndEnergies(0, false);
-    state.initialPeSim = state.peSim;
-    updateBodyTrackers(false);
-    fitCameraToBodies(true);
-    updatePresetHighlight();
-    renderPlanetList();
-    updateTelemetryDOM();
-  }
-
-  function centerMomentumFrame() {
-    let totalM = 0, mx = 0, my = 0, mvx = 0, mvy = 0;
-    for (let i = 0; i < state.n; i++) {
-      const m = state.mass[i];
-      totalM += m;
-      mx += m * state.px[i];
-      my += m * state.py[i];
-      mvx += m * state.vx[i];
-      mvy += m * state.vy[i];
-    }
-    if (totalM <= 0) return;
-    mx /= totalM; my /= totalM;
-    mvx /= totalM; mvy /= totalM;
-    for (let i = 0; i < state.n; i++) {
-      state.px[i] -= mx;
-      state.py[i] -= my;
-      state.vx[i] -= mvx;
-      state.vy[i] -= mvy;
-    }
-  }
-
-  // =========================================================================
-  // CORE PHYSICS SOLVER: Exact Pairwise Gravity + Hydrostatic Contact/Shock DEM
-  // =========================================================================
-  // Calibrated so a 169-particle isolated Earth sits in calm hydrostatic
-  // equilibrium at R ≈ 1.00, resists numerical explosion at 30+ km/s,
-  // rips apart realistically at the Roche limit, and converts KE -> Thermal Q!
-  function computeForcesAndEnergies(dt, emitEffects) {
-    const n = state.n;
-    const px = state.px, py = state.py;
-    const vx = state.vx, vy = state.vy;
-    const ax = state.ax, ay = state.ay;
-    const mass = state.mass, rad = state.rad, temp = state.temp;
-    const planetId = state.planetId;
-
-    for (let i = 0; i < n; i++) {
-      ax[i] = 0;
-      ay[i] = 0;
-    }
-
-    const G = state.gravityMult;
-    const eps2 = 0.011; // Softening length^2 (~0.105 R_earth)
-    const kRep = 460.0; // Hydrostatic bulk modulus stiffness
-    const dampScale = 1.0 - state.elasticity * 0.92; // Higher elasticity -> less shock damping
-    const cNormal = 18.0 * dampScale;
-    const cShear = 3.5 * dampScale;
-    const kCohesion = 14.0; // Solid rock tensile cohesion (melts away above 1650 K!)
-
-    let pe = 0;
-    let stepHeat = 0;
-    let maxCollisionV = 0;
-    let flashX = 0, flashY = 0, flashWeight = 0;
-
-    for (let i = 0; i < n; i++) {
-      const xi = px[i], yi = py[i];
-      const vxi = vx[i], vyi = vy[i];
-      const mi = mass[i], ri = rad[i];
-      const ti = temp[i];
-      const pi = planetId[i];
-
-      let axi = ax[i], ayi = ay[i];
-
-      for (let j = i + 1; j < n; j++) {
-        const dx = px[j] - xi;
-        const dy = py[j] - yi;
-        const r2 = dx * dx + dy * dy;
-        const mj = mass[j];
-
-        // 1. Exact Newtonian Gravity (softened)
-        let fx = 0, fy = 0;
-        if (G > 0) {
-          const rSoft2 = r2 + eps2;
-          const invR = 1.0 / Math.sqrt(rSoft2);
-          const invR3 = invR * invR * invR;
-          const fG = G * mi * mj * invR3;
-          fx += dx * fG;
-          fy += dy * fG;
-          pe -= G * mi * mj * invR;
-        }
-
-        // 2. Short-range Planetary Rock Pressure, Cohesion & Shock Heating
-        const dc = ri + rad[j];
-        const cut = dc * 1.18;
-        if (r2 < cut * cut && r2 > 1e-10) {
-          const r = Math.sqrt(r2);
-          const invDist = 1.0 / r;
-          const nx = dx * invDist;
-          const ny = dy * invDist;
-          const mu = (mi * mj) / (mi + mj);
-
-          if (r < dc) {
-            // Overlap compression + thermal silicate-vaporization pressure expansion!
-            const overlap = dc - r;
-            const u = overlap / dc; // normalized strain [0..1]
-            const avgT = 0.5 * (ti + temp[j]);
-            const vaporBoost = avgT > 2400 ? 1.0 + Math.min(1.65, (avgT - 2400) / 4800) : 1.0;
-            // Nonlinear stiffening prevents tunneling even at 35 km/s
-            const fRep = -kRep * mu * (u + 4.2 * u * u) * vaporBoost;
-
-            const rvx = vx[j] - vxi;
-            const rvy = vy[j] - vyi;
-            const vn = rvx * nx + rvy * ny; // < 0 means approaching
-
-            // Normal shock damping (stronger on compression, scaled by elasticity on rebound)
-            const dampFactor = vn < 0 ? cNormal : cNormal * (0.18 * dampScale);
-            const fDamp = dampFactor * mu * vn;
-
-            // Tangential viscous shear (creates swirling vortex & heat on grazing impacts)
-            const tx = -ny, ty = nx;
-            const vt = rvx * tx + rvy * ty;
-            const fTan = cShear * mu * vt;
-
-            const fNorm = fRep + fDamp;
-            fx += nx * fNorm + tx * fTan;
-            fy += ny * fNorm + ty * fTan;
-
-            // Shock Heating: only supersonic/seismic shock compression above threshold heats rock!
-            const heatThresh = (pi === planetId[j]) ? -0.62 : -0.10;
-            if (dt > 0 && vn < heatThresh) {
-              const excessVn = Math.abs(vn - heatThresh);
-              const dissPower = Math.abs(fDamp) * excessVn + Math.abs(fTan * vt) * 0.4;
-              const dE = dissPower * dt;
-              stepHeat += dE;
-
-              // Real silicate heat capacity mapping with latent heat buffer
-              const dT = Math.min(2400, (dE / (mi + mj)) * 21000);
-              temp[i] = Math.min(24000, temp[i] + dT);
-              temp[j] = Math.min(24000, temp[j] + dT);
-
-              // Inter-planet impact detection for sparks, shockwaves & sound!
-              if (pi !== planetId[j]) {
-                const impactSpeed = -vn;
-                if (impactSpeed > maxCollisionV) maxCollisionV = impactSpeed;
-                if (emitEffects && impactSpeed > 0.35) {
-                  flashX += (xi + px[j]) * 0.5 * impactSpeed;
-                  flashY += (yi + py[j]) * 0.5 * impactSpeed;
-                  flashWeight += impactSpeed;
-                  if (Math.random() < Math.min(0.42, impactSpeed * 0.18) && state.sparks.length < 420) {
-                    const ejectAngle = Math.atan2(ny, nx) + (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + (Math.random() - 0.5) * 0.75);
-                    const ejectSpd = impactSpeed * (0.75 + Math.random() * 1.25);
-                    state.sparks.push({
-                      x: (xi + px[j]) * 0.5,
-                      y: (yi + py[j]) * 0.5,
-                      vx: (vxi + vx[j]) * 0.5 + Math.cos(ejectAngle) * ejectSpd,
-                      vy: (vyi + vy[j]) * 0.5 + Math.sin(ejectAngle) * ejectSpd,
-                      life: 1.0,
-                      decay: 0.40 + Math.random() * 0.65,
-                      temp: 3800 + impactSpeed * 4500
-                    });
-                  }
-                }
-              }
-            }
-          } else {
-            // Mild solid-rock tensile cohesion for cool crust/mantle particles
-            const avgT = (ti + temp[j]) * 0.5;
-            if (avgT < 1650) {
-              const solidFactor = Math.max(0, 1.0 - (avgT - 300) / 1350);
-              const s = (cut - r) / (cut - dc); // 1 near contact, 0 at cutoff
-              const fCoh = kCohesion * mu * solidFactor * s * (1.0 - s) * 4.0;
-              fx += nx * fCoh;
-              fy += ny * fCoh;
-            }
-          }
-        }
-
-        const invMi = 1.0 / mi;
-        const invMj = 1.0 / mj;
-        axi += fx * invMi;
-        ayi += fy * invMi;
-        ax[j] -= fx * invMj;
-        ay[j] -= fy * invMj;
-      }
-
-      ax[i] = axi;
-      ay[i] = ayi;
-    }
-
-    // 3. Apply Active Plasma Cannons (Reed's Plan) or Doom's Sabotage!
-    if (state.plasmaActive || state.doomSabotage) {
-      applyPlasmaForces();
-    }
-
-    state.peSim = pe;
-    state.totalHeatSim += stepHeat;
-
-    // Trigger dramatic impact flash, shockwave ring, cinematic slow-mo & audio boom on major collision
-    if (emitEffects && maxCollisionV > 0.55) {
-      if (!state.impacted) {
-        state.impacted = true;
-        if (state.opts.autoSlowMo) state.slowMoPulse = 2.6; // 2.6 real seconds of cinematic slow-mo!
-        showBanner('💥 PLANETARY IMPACT // SHOCKWAVE & MAGMA PLUMES');
-        audio.playBoom(Math.min(1.5, maxCollisionV * 0.75));
-      } else if (maxCollisionV > 1.0 && Math.random() < 0.09) {
-        audio.playBoom(Math.min(1.2, maxCollisionV * 0.48));
-      }
-      state.screenShake = Math.min(18, state.screenShake + maxCollisionV * 3.8);
-      if (flashWeight > 0 && state.shockRings.length < 18 && Math.random() < 0.35) {
-        state.shockRings.push({
-          x: flashX / flashWeight,
-          y: flashY / flashWeight,
-          r: 0.15,
-          vr: 1.8 + maxCollisionV * 1.4,
-          alpha: Math.min(0.95, 0.45 + maxCollisionV * 0.25),
-          color: maxCollisionV > 1.6 ? '#fff7ed' : '#fb923c'
-        });
-      }
-      if (maxCollisionV > 1.35) {
-        state.flashAlpha = Math.max(state.flashAlpha, Math.min(0.45, maxCollisionV * 0.16));
-        state.flashColor = '#fff1e0';
-      }
-    }
-  }
-
-  function applyPlasmaForces() {
-    // Compute overall system COM
-    let comX = 0, comY = 0, totM = 0;
-    for (const b of state.bodies) {
-      if (b.destroyed) continue;
-      comX += b.cx * b.initialMass;
-      comY += b.cy * b.initialMass;
-      totM += b.initialMass;
-    }
-    if (totM <= 0) return;
-    comX /= totM; comY /= totM;
-
-    const power = state.plasmaPower;
-
-    for (const b of state.bodies) {
-      if (b.destroyed) continue;
-      let dx = b.cx - comX;
-      let dy = b.cy - comY;
-      const dist = Math.hypot(dx, dy) || 1;
-      dx /= dist; dy /= dist;
-
-      // Reed's Plan: radial outward + slight tangential deflection so worlds slingshot past each other
-      let thrustX = (dx * 0.85 - dy * 0.52) * power;
-      let thrustY = (dy * 0.85 + dx * 0.52) * power;
-
-      // Doom's Sabotage: violently rams Earth-10005 (id 2) inward toward Earth-616!
-      if (state.doomSabotage) {
-        if (b.id === 2) {
-          thrustX = -dx * power * 2.1;
-          thrustY = -dy * power * 2.1;
-        } else {
-          thrustX = -dx * power * 0.45;
-          thrustY = -dy * power * 0.45;
-        }
-      }
-
-      for (let i = b.startIdx; i < b.endIdx; i++) {
-        state.ax[i] += thrustX;
-        state.ay[i] += thrustY;
-      }
-    }
-  }
-
-  // Velocity Verlet Integration Substep (Symplectic, Energy-Preserving)
-  function stepPhysics(dt) {
-    const n = state.n;
-    const px = state.px, py = state.py;
-    const vx = state.vx, vy = state.vy;
-    const ax = state.ax, ay = state.ay;
-    const temp = state.temp;
-    const halfDt = 0.5 * dt;
-
-    // Half-kick velocity + full drift position
-    for (let i = 0; i < n; i++) {
-      vx[i] += ax[i] * halfDt;
-      vy[i] += ay[i] * halfDt;
-      px[i] += vx[i] * dt;
-      py[i] += vy[i] * dt;
-    }
-
-    // Recompute forces at new positions
-    computeForcesAndEnergies(dt, true);
-
-    // Second half-kick + gentle radiative cooling + kinetic energy tally
-    let ke = 0;
-    let peakT = 288;
-    for (let i = 0; i < n; i++) {
-      vx[i] += ax[i] * halfDt;
-      vy[i] += ay[i] * halfDt;
-      ke += 0.5 * state.mass[i] * (vx[i] * vx[i] + vy[i] * vy[i]);
-
-      // Stefan-Boltzmann-inspired radiative cooling in vacuum
-      if (temp[i] > 320) {
-        const excess = temp[i] - 288;
-        const cool = Math.min(excess, (0.045 * excess + 1.8e-6 * excess * excess) * dt);
-        temp[i] -= cool;
-      }
-      if (temp[i] > peakT) peakT = temp[i];
-    }
-
-    state.keSim = ke;
-    if (peakT > state.peakTempK) state.peakTempK = peakT;
-    state.simTime += dt;
-
-    // Update intervention timers
-    if (state.plasmaActive) {
-      state.plasmaTimer -= dt;
-      if (state.plasmaTimer <= 0) {
-        state.plasmaActive = false;
-        document.getElementById('btnPlasma').classList.remove('firing');
-      }
-    }
-    if (state.doomSabotage) {
-      state.doomTimer -= dt;
-      if (state.doomTimer <= 0) {
-        state.doomSabotage = false;
-        document.getElementById('btnDoom').classList.remove('firing');
-      }
-    }
-
-    // Update sparks & shock rings
-    for (let i = state.sparks.length - 1; i >= 0; i--) {
-      const s = state.sparks[i];
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.life -= s.decay * dt;
-      if (s.life <= 0) state.sparks.splice(i, 1);
-    }
-    for (let i = state.shockRings.length - 1; i >= 0; i--) {
-      const ring = state.shockRings[i];
-      ring.r += ring.vr * dt;
-      ring.alpha -= 0.72 * dt;
-      if (ring.alpha <= 0) state.shockRings.splice(i, 1);
-    }
-  }
-
-  // =========================================================================
-  // BODY TRACKING, ROCHE DETECTION & TELEMETRY
-  // =========================================================================
-  function updateBodyTrackers(recordTrail = true) {
-    let minPairDist = Infinity;
-    let maxRelSpeed = 0;
-
-    for (const b of state.bodies) {
-      // Track core particles first so centroid follows the planet's heart even as crust strips away
-      let sx = 0, sy = 0, svx = 0, svy = 0, coreCount = 0;
-      let avgT = 0, totalCount = b.endIdx - b.startIdx;
-      for (let i = b.startIdx; i < b.endIdx; i++) {
-        avgT += state.temp[i];
-        if (state.layer[i] === 0) {
-          sx += state.px[i];
-          sy += state.py[i];
-          svx += state.vx[i];
-          svy += state.vy[i];
-          coreCount++;
-        }
-      }
-      if (coreCount > 0) {
-        b.cx = sx / coreCount;
-        b.cy = sy / coreCount;
-        b.vx = svx / coreCount;
-        b.vy = svy / coreCount;
-      }
-      b.avgTemp = totalCount > 0 ? avgT / totalCount : 288;
-
-      // Measure intact fraction (particles still within 1.65 R of core centroid)
-      let intact = 0;
-      const intactR2 = (b.initialR * 1.65) ** 2;
-      for (let i = b.startIdx; i < b.endIdx; i++) {
-        const dx = state.px[i] - b.cx;
-        const dy = state.py[i] - b.cy;
-        if (dx * dx + dy * dy <= intactR2) intact++;
-      }
-      b.intactFrac = totalCount > 0 ? intact / totalCount : 0;
-
-      if (recordTrail && !b.destroyed) {
-        const last = b.trail[b.trail.length - 1];
-        if (!last || Math.hypot(b.cx - last.x, b.cy - last.y) > 0.14) {
-          b.trail.push({ x: b.cx, y: b.cy });
-          if (b.trail.length > 160) b.trail.shift();
-        }
-      }
-    }
-
-    // Check inter-body distances & relative velocities
-    for (let i = 0; i < state.bodies.length; i++) {
-      const a = state.bodies[i];
-      if (a.destroyed) continue;
-      for (let j = i + 1; j < state.bodies.length; j++) {
-        const b = state.bodies[j];
-        if (b.destroyed) continue;
-        const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
-        const normD = d / Math.max(a.initialR, b.initialR);
-        if (normD < minPairDist) minPairDist = normD;
-        const relV = Math.hypot(a.vx - b.vx, a.vy - b.vy) * V0_KMS;
-        if (relV > maxRelSpeed) maxRelSpeed = relV;
-      }
-    }
-
-    if (maxRelSpeed > state.peakRelSpeedKms) state.peakRelSpeedKms = maxRelSpeed;
-
-    // Determine incursion phase
-    if (!state.running && state.simTime === 0) {
-      state.phase = 'READY';
-    } else if (state.impacted) {
-      const avgIntact = state.bodies.reduce((s, b) => s + b.intactFrac, 0) / Math.max(1, state.bodies.length);
-      state.phase = avgIntact < 0.45 ? 'ANNIHILATION' : 'IMPACT';
-    } else if (minPairDist <= ROCHE_FACTOR) {
-      if (!state.rocheBreached) {
-        state.rocheBreached = true;
-        showBanner('⚠ ROCHE LIMIT BREACHED — TIDAL STRIPPING ACTIVE');
-      }
-      state.phase = 'ROCHE BREACH';
-    } else if (minPairDist <= ROCHE_FACTOR * 1.8) {
-      state.phase = 'TIDAL STRESS';
-    } else {
-      state.phase = 'APPROACH';
-    }
-
-    // Update ambient audio tension
-    const tension = minPairDist < 10 ? Math.max(0, Math.min(1, (8 - minPairDist) / 6)) : 0;
-    audio.updateDrone(tension);
-
-    // Record energy graph history
-    if (recordTrail) {
-      state.energyHistory.push({
-        ke: state.keSim * E0_E32J,
-        pe: Math.abs(state.peSim) * E0_E32J,
-        q: state.totalHeatSim * E0_E32J
-      });
-      if (state.energyHistory.length > 160) state.energyHistory.shift();
-    }
-
-    // Compute Collision Aftermath Fate (Specific Orbital Energy E = 1/2 v^2 - GM/r)
-    let totM = 0, comX = 0, comY = 0, comVx = 0, comVy = 0;
-    for (let i = 0; i < state.n; i++) {
-      const m = state.mass[i];
-      totM += m;
-      comX += m * state.px[i];
-      comY += m * state.py[i];
-      comVx += m * state.vx[i];
-      comVy += m * state.vy[i];
-    }
-    if (totM > 0) {
-      comX /= totM; comY /= totM; comVx /= totM; comVy /= totM;
-      let mMerged = 0, mOrbit = 0, mEsc = 0;
-      const G = state.gravityMult;
-      const coreZoneR = Math.cbrt(totM) * 1.48;
-      for (let i = 0; i < state.n; i++) {
-        const dx = state.px[i] - comX;
-        const dy = state.py[i] - comY;
-        const r = Math.hypot(dx, dy);
-        const dvx = state.vx[i] - comVx;
-        const dvy = state.vy[i] - comVy;
-        const v2 = dvx * dvx + dvy * dvy;
-        const specE = 0.5 * v2 - (G * totM) / Math.max(0.75, r);
-        if (!state.impacted) {
-          mMerged += state.mass[i];
-        } else if (r <= coreZoneR && specE < 0.25) {
-          mMerged += state.mass[i];
-        } else if (specE < 0) {
-          mOrbit += state.mass[i];
-        } else {
-          mEsc += state.mass[i];
-        }
-      }
-      const mergedPct = Math.round((100 * mMerged) / totM);
-      const orbitPct = Math.round((100 * mOrbit) / totM);
-      const escPct = Math.max(0, 100 - mergedPct - orbitPct);
-
-      let verdict = 'PRE-IMPACT APPROACH';
-      if (!state.impacted) {
-        verdict = state.rocheBreached ? 'ROCHE TIDAL STRIPPING' : (state.simTime > 0 ? 'INCURSION IN PROGRESS' : 'READY TO LAUNCH');
-      } else if (escPct >= 65) {
-        verdict = 'TOTAL GRAVITATIONAL UNBINDING';
-      } else if (mergedPct >= 52 && orbitPct >= 18) {
-        verdict = 'BATTLEWORLD + DEBRIS RING';
-      } else if (mergedPct >= 60) {
-        verdict = 'MOLTEN SUPER-EARTH MERGER';
-      } else if (orbitPct >= 42) {
-        verdict = 'MOON-FORMING ACCRETION DISK';
-      } else {
-        verdict = 'CHAOTIC MULTI-BODY WRECKAGE';
-      }
-      state.fate = { mergedPct, orbitPct, escPct, coreMass: mMerged, totalMass: totM, verdict };
-    }
-  }
-
-  // =========================================================================
-  // ANTIMATTER CORE DETONATION (Earth-1127 Protocol)
-  // =========================================================================
-  function detonateAntimatter(targetId) {
-    const body = state.bodies.find(b => b.id === targetId && !b.destroyed);
-    if (!body) {
-      showBanner('TARGET WORLD ALREADY VAPORIZED');
-      return;
-    }
-    body.destroyed = true;
-    const blastSpeed = 3.2; // > escape velocity (1.414), unbinds the entire planet!
-    for (let i = body.startIdx; i < body.endIdx; i++) {
-      const dx = state.px[i] - body.cx;
-      const dy = state.py[i] - body.cy;
-      const r = Math.hypot(dx, dy) || 0.01;
-      const nx = dx / r, ny = dy / r;
-      const factor = blastSpeed * (0.65 + (r / body.initialR) * 0.75 + Math.random() * 0.35);
-      state.vx[i] += nx * factor;
-      state.vy[i] += ny * factor;
-      state.temp[i] = 12000 + Math.random() * 8000;
-    }
-    state.totalHeatSim += U_EARTH_SIM * body.initialMass * 1.4;
-    state.peakTempK = Math.max(state.peakTempK, 19500);
-    state.shockRings.push({ x: body.cx, y: body.cy, r: 0.2, vr: 6.5, alpha: 1.0, color: '#f43f5e' });
-    state.shockRings.push({ x: body.cx, y: body.cy, r: 0.1, vr: 4.0, alpha: 0.95, color: '#e0f2fe' });
-    state.screenShake = 18;
-    state.flashAlpha = 0.65;
-    state.flashColor = '#ffe4e6';
-    audio.playBoom(1.5);
-    showBanner(`☢ ANTIMATTER CORE DETONATED ON ${body.name.toUpperCase()}`);
-    if (!state.running) setRunning(true);
-  }
-
-  // =========================================================================
-  // RENDERING: MAIN SPACE CANVAS
-  // =========================================================================
-  const canvas = document.getElementById('simCanvas');
-  const ctx = canvas.getContext('2d');
-  let W = window.innerWidth, H = window.innerHeight, DPR = Math.min(2, window.devicePixelRatio || 1);
-
-  // Starfield (procedural parallax stars)
-  const stars = Array.from({ length: 320 }, () => ({
-    x: Math.random(),
-    y: Math.random(),
-    r: 0.5 + Math.random() * 1.6,
-    a: 0.25 + Math.random() * 0.75,
-    hue: Math.random() < 0.2 ? '#bae6fd' : (Math.random() < 0.15 ? '#fde68a' : '#ffffff')
-  }));
-
-  function resizeCanvas() {
-    W = window.innerWidth;
-    H = window.innerHeight;
-    DPR = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.floor(W * DPR);
-    canvas.height = Math.floor(H * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  }
-  window.addEventListener('resize', resizeCanvas);
-  resizeCanvas();
-
-  function worldToScreen(wx, wy) {
-    return {
-      x: (wx - state.camX) * state.zoom + W * 0.5,
-      y: (wy - state.camY) * state.zoom + H * 0.5
-    };
-  }
-
-  function screenToWorld(sx, sy) {
-    return {
-      x: (sx - W * 0.5) / state.zoom + state.camX,
-      y: (sy - H * 0.5) / state.zoom + state.camY
-    };
-  }
-
-  function fitCameraToBodies(instant = false) {
-    if (state.bodies.length === 0) return;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const b of state.bodies) {
-      minX = Math.min(minX, b.cx - b.initialR * 2.2);
-      maxX = Math.max(maxX, b.cx + b.initialR * 2.2);
-      minY = Math.min(minY, b.cy - b.initialR * 2.2);
-      maxY = Math.max(maxY, b.cy + b.initialR * 2.2);
-    }
-    const cx = (minX + maxX) * 0.5;
-    const cy = (minY + maxY) * 0.5;
-    const spanX = Math.max(6, maxX - minX);
-    const spanY = Math.max(6, maxY - minY);
-    const availW = Math.max(320, W - 460);
-    const availH = Math.max(260, H - 170);
-    const z = Math.max(8, Math.min(72, Math.min(availW / spanX, availH / spanY)));
-    state.targetZoom = z;
-    if (instant) {
-      state.camX = cx;
-      state.camY = cy;
-      state.zoom = z;
-    }
-  }
-
-  function updateCamera() {
-    state.zoom += (state.targetZoom - state.zoom) * 0.14;
-    if (state.camMode === 'com' && state.bodies.length > 0) {
-      let cx = 0, cy = 0, m = 0;
-      for (const b of state.bodies) {
-        if (b.destroyed) continue;
-        cx += b.cx * b.initialMass;
-        cy += b.cy * b.initialMass;
-        m += b.initialMass;
-      }
-      if (m > 0) {
-        state.camX += (cx / m - state.camX) * 0.08;
-        state.camY += (cy / m - state.camY) * 0.08;
-      }
-    } else if (state.camMode !== 'free') {
-      const idx = parseInt(state.camMode, 10);
-      const b = state.bodies[idx];
-      if (b) {
-        state.camX += (b.cx - state.camX) * 0.12;
-        state.camY += (b.cy - state.camY) * 0.12;
-      }
-    }
-    if (state.screenShake > 0.05) state.screenShake *= 0.88;
-    else state.screenShake = 0;
-    if (state.flashAlpha > 0.005) state.flashAlpha *= 0.89;
-    else state.flashAlpha = 0;
-  }
-
-  // Temperature-to-RGB blackbody blend for glowing magma & plasma
-  function particleColor(idx) {
-    const T = state.temp[idx];
-    let r = state.colR[idx], g = state.colG[idx], b = state.colB[idx];
-    if (T > 700) {
-      if (T < 1800) {
-        const f = (T - 700) / 1100;
-        r = Math.round(r + (245 - r) * f);
-        g = Math.round(g + (78 - g) * f);
-        b = Math.round(b + (22 - b) * f);
-      } else if (T < 4200) {
-        const f = (T - 1800) / 2400;
-        r = Math.round(245 + (255 - 245) * f);
-        g = Math.round(78 + (214 - 78) * f);
-        b = Math.round(22 + (95 - 22) * f);
-      } else {
-        const f = Math.min(1, (T - 4200) / 5500);
-        r = 255;
-        g = Math.round(214 + (250 - 214) * f);
-        b = Math.round(95 + (255 - 95) * f);
-      }
-    }
-    return `rgb(${r},${g},${b})`;
-  }
-
-  function drawGravityGrid() {
-    if (!state.opts.gravityGrid || state.bodies.length === 0) return;
-    const stepWorld = state.zoom > 26 ? 1.0 : (state.zoom > 14 ? 2.0 : 4.0);
-    const tl = screenToWorld(-80, -80);
-    const br = screenToWorld(W + 80, H + 80);
-    const startX = Math.floor(tl.x / stepWorld) * stepWorld;
-    const endX = Math.ceil(br.x / stepWorld) * stepWorld;
-    const startY = Math.floor(tl.y / stepWorld) * stepWorld;
-    const endY = Math.ceil(br.y / stepWorld) * stepWorld;
-
-    const cols = Math.min(60, Math.floor((endX - startX) / stepWorld) + 1);
-    const rows = Math.min(45, Math.floor((endY - startY) / stepWorld) + 1);
-    if (cols < 2 || rows < 2) return;
-
-    const warpScale = 0.42 * Math.max(0.15, state.gravityMult);
-    const ptsX = new Float32Array(cols * rows);
-    const ptsY = new Float32Array(cols * rows);
-
-    for (let r = 0; r < rows; r++) {
-      const wy = startY + r * stepWorld;
-      for (let c = 0; c < cols; c++) {
-        const wx = startX + c * stepWorld;
-        let dxTot = 0, dyTot = 0;
-        for (const b of state.bodies) {
-          if (b.destroyed) continue;
-          const dx = b.cx - wx;
-          const dy = b.cy - wy;
-          const d2 = dx * dx + dy * dy + 1.3;
-          const pull = (warpScale * b.initialMass * b.intactFrac) / d2;
-          dxTot += dx * Math.min(0.75, pull);
-          dyTot += dy * Math.min(0.75, pull);
-        }
-        const sp = worldToScreen(wx + dxTot, wy + dyTot);
-        const k = r * cols + c;
-        ptsX[k] = sp.x;
-        ptsY[k] = sp.y;
-      }
-    }
-
-    ctx.save();
-    ctx.strokeStyle = state.rocheBreached ? 'rgba(244, 63, 94, 0.14)' : 'rgba(56, 189, 248, 0.11)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const k = r * cols + c;
-        if (c === 0) ctx.moveTo(ptsX[k], ptsY[k]);
-        else ctx.lineTo(ptsX[k], ptsY[k]);
-      }
-    }
-    for (let c = 0; c < cols; c++) {
-      for (let r = 0; r < rows; r++) {
-        const k = r * cols + c;
-        if (r === 0) ctx.moveTo(ptsX[k], ptsY[k]);
-        else ctx.lineTo(ptsX[k], ptsY[k]);
-      }
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function renderSpace() {
-    // 1. Deep space backdrop + subtle crimson incursion nebula tint
-    const crimsonAmt = state.impacted ? 0.24 : (state.rocheBreached ? 0.16 : 0.04);
-    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
-    bgGrad.addColorStop(0, `rgba(${Math.round(14 + crimsonAmt * 180)}, ${Math.round(18 + crimsonAmt * 22)}, ${Math.round(36 - crimsonAmt * 15)}, 1)`);
-    bgGrad.addColorStop(1, '#04060c');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, W, H);
-
-    // Apply screen shake during impact
-    ctx.save();
-    if (state.screenShake > 0) {
-      ctx.translate(
-        (Math.random() - 0.5) * state.screenShake,
-        (Math.random() - 0.5) * state.screenShake
-      );
-    }
-
-    // 2. Parallax Starfield
-    for (const s of stars) {
-      const sx = ((s.x * W - state.camX * 2.2) % W + W) % W;
-      const sy = ((s.y * H - state.camY * 2.2) % H + H) % H;
-      ctx.globalAlpha = s.a;
-      ctx.fillStyle = s.hue;
-      ctx.fillRect(sx, sy, s.r, s.r);
-    }
-    ctx.globalAlpha = 1;
-
-    // 3. Deformable Spacetime Gravity Grid
-    drawGravityGrid();
-
-    // 4. Orbital Trails
-    if (state.opts.trails) {
-      for (const b of state.bodies) {
-        if (b.trail.length < 2) continue;
-        ctx.save();
-        ctx.beginPath();
-        for (let i = 0; i < b.trail.length; i++) {
-          const p = worldToScreen(b.trail[i].x, b.trail[i].y);
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.strokeStyle = b.theme.accent;
-        ctx.globalAlpha = 0.36;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // 5. Roche Limit Rings & Atmospheric Halos (behind particles)
-    for (const b of state.bodies) {
-      if (b.destroyed || b.intactFrac < 0.25) continue;
-      const sp = worldToScreen(b.cx, b.cy);
-      const rPx = b.initialR * state.zoom;
-
-      // Roche limit ring
-      if (state.opts.rocheRings) {
-        const rochePx = rPx * ROCHE_FACTOR;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, rochePx, 0, Math.PI * 2);
-        ctx.setLineDash([5, 6]);
-        ctx.strokeStyle = state.rocheBreached ? 'rgba(255, 77, 109, 0.36)' : 'rgba(148, 163, 184, 0.2)';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Soft atmospheric corona glow
-      const [ar, ag, ab] = b.theme.atmo;
-      const atmoGrad = ctx.createRadialGradient(sp.x, sp.y, rPx * 0.82, sp.x, sp.y, rPx * 1.48);
-      const redShift = state.rocheBreached ? 0.55 : 0;
-      const cr = Math.round(ar + (255 - ar) * redShift);
-      const cg = Math.round(ag * (1 - redShift * 0.55));
-      const cb = Math.round(ab * (1 - redShift * 0.5));
-      atmoGrad.addColorStop(0, `rgba(${cr},${cg},${cb},${0.35 * b.intactFrac})`);
-      atmoGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = atmoGrad;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, rPx * 1.48, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 6. Active Plasma Cannon Beams (Reed's Plan or Doom's Sabotage)
-    if (state.plasmaActive || state.doomSabotage) {
-      drawPlasmaBeams();
-    }
-
-    // 7. Render Planet Particles (Solid Rock/Ocean/Mantle + Directional Shading)
-    const n = state.n;
-    const px = state.px, py = state.py, rad = state.rad, temp = state.temp;
-    const zoom = state.zoom;
-
-    for (let i = 0; i < n; i++) {
-      const sp = worldToScreen(px[i], py[i]);
-      const rPx = Math.max(1.8, rad[i] * zoom * 1.32);
-      if (sp.x < -rPx || sp.x > W + rPx || sp.y < -rPx || sp.y > H + rPx) continue;
-
-      ctx.fillStyle = particleColor(i);
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, rPx, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Subtle 3D sunlit terminator overlay on intact planets so they look crisp & planetary!
-    for (const b of state.bodies) {
-      if (b.destroyed || b.intactFrac < 0.55) continue;
-      const sp = worldToScreen(b.cx, b.cy);
-      const rPx = b.initialR * zoom * 1.04;
-      const shade = ctx.createRadialGradient(
-        sp.x - rPx * 0.36, sp.y - rPx * 0.36, rPx * 0.12,
-        sp.x + rPx * 0.15, sp.y + rPx * 0.15, rPx * 1.15
-      );
-      shade.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
-      shade.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
-      shade.addColorStop(1, `rgba(2, 6, 18, ${0.58 * b.intactFrac})`);
-      ctx.fillStyle = shade;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, rPx, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 8. Additive Molten / Plasma Bloom & High-Velocity Impact Sparks
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    if (state.opts.heatMap) {
-      for (let i = 0; i < n; i++) {
-        const T = temp[i];
-        if (T < 950) continue;
-        const sp = worldToScreen(px[i], py[i]);
-        const intensity = Math.min(1, (T - 950) / 5200);
-        const rGlow = Math.max(4, rad[i] * zoom * (2.3 + intensity * 2.6));
-        if (sp.x < -rGlow || sp.x > W + rGlow || sp.y < -rGlow || sp.y > H + rGlow) continue;
-
-        const grad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, rGlow);
-        if (T > 4500) {
-          grad.addColorStop(0, `rgba(255, 248, 220, ${0.58 * intensity})`);
-          grad.addColorStop(0.45, `rgba(255, 145, 50, ${0.30 * intensity})`);
-        } else {
-          grad.addColorStop(0, `rgba(255, 120, 35, ${0.44 * intensity})`);
-          grad.addColorStop(0.5, `rgba(220, 40, 20, ${0.18 * intensity})`);
-        }
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, rGlow, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Sparks
-    for (const s of state.sparks) {
-      const p1 = worldToScreen(s.x, s.y);
-      const p2 = worldToScreen(s.x - s.vx * 0.08, s.y - s.vy * 0.08);
-      ctx.strokeStyle = s.temp > 6500
-        ? `rgba(255, 245, 210, ${s.life})`
-        : `rgba(255, 130, 40, ${s.life})`;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-    }
-
-    // Shockwave Rings
-    for (const ring of state.shockRings) {
-      const sp = worldToScreen(ring.x, ring.y);
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, ring.r * zoom, 0, Math.PI * 2);
-      ctx.strokeStyle = ring.color;
-      ctx.globalAlpha = Math.max(0, ring.alpha);
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 9. Velocity Vectors (Interactive Draggable Handles!) & Labels
-    for (const b of state.bodies) {
-      if (b.destroyed) continue;
-      const sp = worldToScreen(b.cx, b.cy);
-
-      if (state.opts.vectors && b.intactFrac > 0.3) {
-        const vecScale = 1.45;
-        const tip = worldToScreen(b.cx + b.vx * vecScale, b.cy + b.vy * vecScale);
-        const ang = Math.atan2(tip.y - sp.y, tip.x - sp.x);
-        const len = Math.hypot(tip.x - sp.x, tip.y - sp.y);
-        if (len > 4) {
-          ctx.save();
-          ctx.strokeStyle = b.theme.accent;
-          ctx.fillStyle = b.theme.accent;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(sp.x, sp.y);
-          ctx.lineTo(tip.x, tip.y);
-          ctx.stroke();
-          // Arrowhead
-          ctx.beginPath();
-          ctx.moveTo(tip.x, tip.y);
-          ctx.lineTo(tip.x - Math.cos(ang - 0.42) * 9, tip.y - Math.sin(ang - 0.42) * 9);
-          ctx.lineTo(tip.x - Math.cos(ang + 0.42) * 9, tip.y - Math.sin(ang + 0.42) * 9);
-          ctx.closePath();
-          ctx.fill();
-          // Draggable handle ring when paused
-          if (!state.running) {
-            ctx.beginPath();
-            ctx.arc(tip.x, tip.y, 7, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-            ctx.lineWidth = 1.4;
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-      }
-
-      if (state.opts.labels && b.intactFrac > 0.25) {
-        const rPx = b.initialR * zoom;
-        ctx.save();
-        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'center';
-        const labelY = sp.y - rPx - 12;
-        ctx.fillStyle = 'rgba(6, 10, 20, 0.72)';
-        const w = ctx.measureText(b.name).width + 14;
-        ctx.beginPath();
-        ctx.roundRect(sp.x - w * 0.5, labelY - 12, w, 17, 5);
-        ctx.fill();
-        ctx.fillStyle = b.theme.accent;
-        ctx.fillText(b.name, sp.x, labelY);
-        ctx.restore();
-      }
-    }
-
-    // 10. Interactive Sling Preview Line
-    if (drag.mode === 'sling') {
-      const p0 = worldToScreen(drag.startWX, drag.startWY);
-      const p1 = { x: drag.curSX, y: drag.curSY };
-      const vx = (drag.startWX - drag.curWX) * 0.48;
-      const vy = (drag.startWY - drag.curWY) * 0.48;
-      const tip = worldToScreen(drag.startWX + vx * 1.6, drag.startWY + vy * 1.6);
-      const rPx = Math.cbrt(state.spawnMass) * zoom;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(p0.x, p0.y, rPx, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(167, 139, 250, 0.25)';
-      ctx.strokeStyle = '#a78bfa';
-      ctx.lineWidth = 2;
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(tip.x, tip.y);
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = '#f8fafc';
-      ctx.stroke();
-
-      const spd = Math.hypot(vx, vy) * V0_KMS;
-      ctx.font = '700 11px ui-monospace, monospace';
-      ctx.fillStyle = '#e9d5ff';
-      ctx.fillText(`Launch: ${spd.toFixed(1)} km/s (${state.spawnMass.toFixed(2)} M⊕)`, p0.x + 14, p0.y - 12);
-      ctx.restore();
-    }
-
-    ctx.restore();
-
-    // Impact Flash Overlay
-    if (state.flashAlpha > 0.01) {
-      ctx.fillStyle = state.flashColor;
-      ctx.globalAlpha = state.flashAlpha;
-      ctx.fillRect(0, 0, W, H);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  function drawPlasmaBeams() {
-    let comX = 0, comY = 0, totM = 0;
-    for (const b of state.bodies) {
-      if (b.destroyed) continue;
-      comX += b.cx * b.initialMass;
-      comY += b.cy * b.initialMass;
-      totM += b.initialMass;
-    }
-    if (totM <= 0) return;
-    comX /= totM; comY /= totM;
-    const spCom = worldToScreen(comX, comY);
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const b of state.bodies) {
-      if (b.destroyed) continue;
-      const sp = worldToScreen(b.cx, b.cy);
-      const isDoom = state.doomSabotage;
-      const col = isDoom ? '#22c55e' : '#38bdf8';
-
-      // Beam from planet toward convergence point (action-reaction push!)
-      const grad = ctx.createLinearGradient(sp.x, sp.y, spCom.x, spCom.y);
-      grad.addColorStop(0, col);
-      grad.addColorStop(1, 'rgba(255,255,255,0.9)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 4 + Math.sin(performance.now() * 0.03) * 1.5;
-      ctx.beginPath();
-      ctx.moveTo(sp.x, sp.y);
-      ctx.lineTo(spCom.x, spCom.y);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(sp.x, sp.y);
-      ctx.lineTo(spCom.x, spCom.y);
-      ctx.stroke();
-    }
-
-    // Convergence energy nexus glow
-    const nexusGrad = ctx.createRadialGradient(spCom.x, spCom.y, 2, spCom.x, spCom.y, 38);
-    nexusGrad.addColorStop(0, '#ffffff');
-    nexusGrad.addColorStop(0.35, state.doomSabotage ? 'rgba(34,197,94,0.85)' : 'rgba(56,189,248,0.85)');
-    nexusGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = nexusGrad;
-    ctx.beginPath();
-    ctx.arc(spCom.x, spCom.y, 38, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // =========================================================================
-  // RENDERING: MANHATTAN SKY POV (EARTH-616 SURFACE VIEW)
-  // =========================================================================
-  const skyCanvas = document.getElementById('skyCanvas');
-  const skyCtx = skyCanvas.getContext('2d');
-  const skyline = [
-    [8, 22], [22, 34], [34, 18], [48, 48], [62, 26], [76, 56], [92, 32],
-    [106, 66], [120, 42], [136, 76], [150, 38], [164, 52], [178, 28],
-    [194, 46], [210, 60], [224, 30], [240, 40], [254, 24], [268, 30]
-  ];
-  const floatDebris = Array.from({ length: 24 }, () => ({
-    x: Math.random() * 280,
-    y: 120 + Math.random() * 22,
-    sz: 1.5 + Math.random() * 2.5,
-    spd: 0.4 + Math.random() * 1.2
-  }));
-
-  function renderManhattanPOV() {
-    if (!state.opts.hudRight) return;
-    const sw = skyCanvas.width, sh = skyCanvas.height;
-    const e616 = state.bodies[0];
-    if (!e616) return;
-
-    // Find approaching Earths relative to Earth-616
-    const threats = [];
-    let upwardG = 0;
-    let minGapKm = Infinity;
-    let maxAngleDeg = 0;
-
-    for (let i = 1; i < state.bodies.length; i++) {
-      const other = state.bodies[i];
-      if (other.destroyed) continue;
-      const d = Math.hypot(other.cx - e616.cx, other.cy - e616.cy);
-      const surfGap = Math.max(0, d - e616.initialR - other.initialR);
-      const gapKm = surfGap * R_EARTH_KM;
-      if (gapKm < minGapKm) minGapKm = gapKm;
-
-      // Exact angular diameter seen from sub-planet surface point on Earth-616
-      const dFromSurf = Math.max(other.initialR * 1.001, d - e616.initialR);
-      const angRad = 2 * Math.asin(Math.min(1, other.initialR / dFromSurf));
-      const angDeg = (angRad * 180) / Math.PI;
-      if (angDeg > maxAngleDeg) maxAngleDeg = angDeg;
-
-      // Upward gravitational acceleration from opposing Earth at sub-planet point!
-      // g_up = G * M_other / (d - R_616)^2  (in units of Earth surface g = 9.81 m/s^2)
-      const gPull = (state.gravityMult * other.initialMass) / Math.max(0.5, dFromSurf * dFromSurf);
-      upwardG += gPull;
-
-      threats.push({ other, d, angDeg, bearing: Math.atan2(other.cy - e616.cy, other.cx - e616.cx) });
-    }
-
-    const gEff = Math.max(0, 9.81 * (1 - upwardG));
-    const dread = Math.min(1, maxAngleDeg / 65);
-    const obliterated = e616.destroyed || e616.intactFrac < 0.55 || e616.avgTemp > 1400;
-
-    // Sky gradient transitions from blue daylight -> ominous twilight -> Doomsday Crimson!
-    const grad = skyCtx.createLinearGradient(0, 0, 0, sh);
-    if (obliterated) {
-      grad.addColorStop(0, '#fff7ed');
-      grad.addColorStop(0.5, '#fb923c');
-      grad.addColorStop(1, '#7f1d1d');
-    } else {
-      const rTop = Math.round(14 + dread * 135);
-      const gTop = Math.round(36 * (1 - dread * 0.72));
-      const bTop = Math.round(86 * (1 - dread * 0.78));
-      const rBot = Math.round(45 + dread * 175);
-      const gBot = Math.round(92 * (1 - dread * 0.65) + dread * 28);
-      const bBot = Math.round(150 * (1 - dread * 0.8));
-      grad.addColorStop(0, `rgb(${rTop},${gTop},${bTop})`);
-      grad.addColorStop(1, `rgb(${rBot},${gBot},${bBot})`);
-    }
-    skyCtx.fillStyle = grad;
-    skyCtx.fillRect(0, 0, sw, sh);
-
-    // Draw looming alternate Earths in the sky!
-    threats.sort((a, b) => b.d - a.d);
-    threats.forEach((t, idx) => {
-      const cx = threats.length === 1 ? sw * 0.5 : sw * (0.34 + idx * 0.34);
-      const radiusPx = Math.max(4, (t.angDeg / 115) * sw * 0.62);
-      const cy = sh * 0.44 - Math.min(26, radiusPx * 0.16);
-
-      // Atmospheric glow behind looming Earth
-      const ag = skyCtx.createRadialGradient(cx, cy, radiusPx * 0.85, cx, cy, radiusPx * 1.35);
-      ag.addColorStop(0, `rgba(255, 95, 110, ${0.28 + dread * 0.45})`);
-      ag.addColorStop(1, 'rgba(0,0,0,0)');
-      skyCtx.fillStyle = ag;
-      skyCtx.beginPath();
-      skyCtx.arc(cx, cy, radiusPx * 1.35, 0, Math.PI * 2);
-      skyCtx.fill();
-
-      // Planet disc
-      const pg = skyCtx.createRadialGradient(cx - radiusPx * 0.3, cy - radiusPx * 0.3, radiusPx * 0.1, cx, cy, radiusPx);
-      pg.addColorStop(0, t.other.theme.accent);
-      pg.addColorStop(0.55, `rgb(${t.other.theme.ocean.join(',')})`);
-      pg.addColorStop(1, '#180c1c');
-      skyCtx.fillStyle = pg;
-      skyCtx.beginPath();
-      skyCtx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
-      skyCtx.fill();
-
-      // Glowing atmospheric shock rim
-      skyCtx.strokeStyle = `rgba(255, 180, 140, ${0.35 + dread * 0.55})`;
-      skyCtx.lineWidth = 1.5;
-      skyCtx.stroke();
+  all('#weaponSeg button').forEach(b => b.onclick = () => {
+    weaponChoice = b.dataset.w;
+    if (state.weapon.type) app.selectWeapon(weaponChoice);
+    renderWeapon();
+  });
+  $('sPower').oninput = e => { state.weapon.power[weaponChoice] = +e.target.value; renderWeapon(); };
+  $('bArm').onclick = () => app.selectWeapon(state.weapon.type === weaponChoice ? null : weaponChoice);
+  app.on('weapon', () => { renderWeapon(); syncSling(); });
+
+  $('bPlasma').onclick = () => app.cannons();
+  $('bDoom').onclick = () => app.doom();
+  all('#powerPills .pill').forEach(p => p.onclick = () => {
+    sim.plasma.power = +p.dataset.power;
+    all('#powerPills .pill').forEach(q => q.classList.toggle('on', q === p));
+  });
+  function renderBomb() {
+    const list = sim.bodies.slice(0, 3);
+    if (bombTarget >= list.length) bombTarget = list.length - 1;
+    $('bombPills').innerHTML = '';
+    list.forEach((b, i) => {
+      const p = document.createElement('button');
+      p.className = 'pill' + (i === bombTarget ? ' on' : '');
+      p.textContent = `${'ABC'[i]} ${b.def.name}`;
+      p.onclick = () => { bombTarget = i; renderBomb(); };
+      $('bombPills').appendChild(p);
     });
-
-    // Floating gravity-anomaly debris rising off Manhattan when g_eff drops!
-    if (gEff < 7.2 || obliterated) {
-      const lift = obliterated ? 2.6 : (7.2 - gEff) * 0.38;
-      skyCtx.fillStyle = obliterated ? '#fde047' : 'rgba(255, 220, 210, 0.85)';
-      for (const d of floatDebris) {
-        if (state.running) {
-          d.y -= d.spd * lift;
-          if (d.y < 0) d.y = sh - 12;
-        }
-        skyCtx.fillRect(d.x, d.y, d.sz, d.sz);
-      }
-    }
-
-    // Manhattan Skyline Silhouette
-    skyCtx.fillStyle = obliterated ? '#290d0b' : '#080c16';
-    skyCtx.fillRect(0, sh - 14, sw, 14);
-    for (const [bx, bh] of skyline) {
-      const crumble = obliterated ? 0.55 : 1.0;
-      skyCtx.fillRect(bx, sh - 14 - bh * crumble, 11, bh * crumble);
-      if (bh > 60) {
-        // Spire
-        skyCtx.fillRect(bx + 5, sh - 14 - bh * crumble - 11, 1.5, 11);
-      }
-    }
-
-    // Update POV metrics text
-    document.getElementById('skyG').textContent = obliterated ? '0.00 m/s²' : `${gEff.toFixed(2)} m/s²`;
-    document.getElementById('skyFill').textContent = `${Math.min(180, maxAngleDeg).toFixed(1)}°`;
-    document.getElementById('skyGap').textContent = minGapKm === Infinity
-      ? '--'
-      : (minGapKm < 10 ? 'CONTACT!' : `${Math.round(minGapKm).toLocaleString()} km`);
-
-    const skyCard = document.getElementById('skyCard');
-    const skyBadge = document.getElementById('skyBadge');
-    if (obliterated) {
-      skyCard.classList.add('alert');
-      skyBadge.className = 'hud-badge alert';
-      skyBadge.textContent = 'VAPORIZED';
-    } else if (gEff < 4.5) {
-      skyCard.classList.add('alert');
-      skyBadge.className = 'hud-badge alert';
-      skyBadge.textContent = 'LOW-G ANOMALY';
-    } else if (dread > 0.3) {
-      skyCard.classList.add('alert');
-      skyBadge.className = 'hud-badge alert';
-      skyBadge.textContent = 'CRIMSON SKY';
-    } else {
-      skyCard.classList.remove('alert');
-      skyBadge.className = 'hud-badge';
-      skyBadge.textContent = 'CLEAR SKY';
+    const b = list[bombTarget];
+    if (b) {
+      const u = b.def.bindingJ * Math.pow(b.massScale, 5 / 3);
+      $('bombHint').textContent = `Just matching ${b.def.name}’s binding energy (${formatSci(u)} J) takes ${formatSci(u / (2 * U.C * U.C))} kg of antimatter.`;
     }
   }
+  $('bBomb').onclick = () => app.bomb(bombTarget);
 
-  // =========================================================================
-  // RENDERING: LIVE ENERGY CONSERVATION GRAPH
-  // =========================================================================
-  const energyCanvas = document.getElementById('energyCanvas');
-  const eCtx = energyCanvas.getContext('2d');
-
-  function renderEnergyGraph() {
-    if (!state.opts.hudRight) return;
-    const w = energyCanvas.width, h = energyCanvas.height;
-    eCtx.fillStyle = '#070b16';
-    eCtx.fillRect(0, 0, w, h);
-
-    // Subtle grid lines
-    eCtx.strokeStyle = 'rgba(255,255,255,0.06)';
-    eCtx.lineWidth = 1;
-    for (let y = 24; y < h; y += 24) {
-      eCtx.beginPath(); eCtx.moveTo(0, y); eCtx.lineTo(w, y); eCtx.stroke();
-    }
-
-    const hist = state.energyHistory;
-    if (hist.length < 2) return;
-
-    let maxVal = 1.0;
-    for (const pt of hist) {
-      if (pt.ke > maxVal) maxVal = pt.ke;
-      if (pt.pe > maxVal) maxVal = pt.pe;
-      if (pt.q > maxVal) maxVal = pt.q;
-    }
-    maxVal *= 1.15;
-
-    const plotLine = (key, color) => {
-      eCtx.beginPath();
-      for (let i = 0; i < hist.length; i++) {
-        const x = (i / Math.max(1, hist.length - 1)) * w;
-        const y = h - 6 - (hist[i][key] / maxVal) * (h - 14);
-        if (i === 0) eCtx.moveTo(x, y);
-        else eCtx.lineTo(x, y);
-      }
-      eCtx.strokeStyle = color;
-      eCtx.lineWidth = 1.8;
-      eCtx.stroke();
-    };
-
-    plotLine('pe', '#a78bfa');
-    plotLine('ke', '#38bdf8');
-    plotLine('q', '#fb923c');
-
-    const last = hist[hist.length - 1];
-    document.getElementById('legKE').textContent = last.ke.toFixed(1);
-    document.getElementById('legPE').textContent = last.pe.toFixed(1);
-    document.getElementById('legQ').textContent = last.q.toFixed(1);
+  for (const key of BODY_ORDER) $('spawnType').add(new Option(`${BODIES[key].name} (${massText(BODIES[key].M)})`, key, key === 'earth', key === 'earth'));
+  $('spawnType').onchange = e => { state.spawnType = e.target.value; };
+  function syncSling() {
+    $('bSling').classList.toggle('on', state.slingMode);
+    $('bSling').textContent = state.slingMode ? 'SLING ON — drag in space' : 'Drag in space to launch it';
   }
-
-  // =========================================================================
-  // TELEMETRY & UI UPDATES
-  // =========================================================================
-  function formatClock(simSec) {
-    const totalS = Math.floor(simSec);
-    const hrs = Math.floor(totalS / 3600);
-    const mins = Math.floor((totalS % 3600) / 60);
-    const secs = totalS % 60;
-    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-
-  function updateTelemetryDOM() {
-    document.getElementById('tClock').textContent = formatClock(state.simTime * T0_SEC);
-    document.getElementById('tSpeed').textContent = `${state.peakRelSpeedKms.toFixed(1)} km/s`;
-
-    const bindingRatio = (state.keSim + state.totalHeatSim) / U_EARTH_SIM;
-    const bEl = document.getElementById('tBinding');
-    bEl.textContent = `${bindingRatio.toFixed(2)} U⊕`;
-    bEl.className = 'stat-val ' + (bindingRatio > 1.5 ? 'hot' : (bindingRatio > 0.6 ? 'warn' : 'cool'));
-
-    const heatE32 = state.totalHeatSim * E0_E32J;
-    const chicx = heatE32 / CHICX_E32J;
-    document.getElementById('tChicx').textContent = chicx < 1000
-      ? Math.round(chicx).toString()
-      : (chicx >= 1e9 ? `${(chicx / 1e9).toFixed(1)}B` : `${(chicx / 1e6).toFixed(0)}M`);
-
-    const tEl = document.getElementById('tTemp');
-    tEl.textContent = `${Math.round(state.peakTempK).toLocaleString()} K`;
-    tEl.className = 'stat-val ' + (state.peakTempK > 3000 ? 'hot' : (state.peakTempK > 900 ? 'warn' : ''));
-
-    const pEl = document.getElementById('tPhase');
-    pEl.textContent = state.phase;
-    pEl.className = 'stat-val ' + (
-      state.phase === 'ANNIHILATION' || state.phase === 'IMPACT' || state.phase === 'ROCHE BREACH'
-        ? 'hot'
-        : (state.phase === 'TIDAL STRESS' ? 'warn' : 'cool')
-    );
-
-    // Update tracked worlds list metrics
-    for (const b of state.bodies) {
-      const el = document.getElementById(`pstat-${b.id}`);
-      if (!el) continue;
-      if (b.destroyed) {
-        el.textContent = 'VAPORIZED';
-        el.style.color = '#f43f5e';
-      } else {
-        const vKms = Math.hypot(b.vx, b.vy) * V0_KMS;
-        el.textContent = `${vKms.toFixed(1)} km/s · ${Math.round(b.intactFrac * 100)}%`;
-        el.style.color = b.intactFrac < 0.6 ? '#fb923c' : '';
-      }
-    }
-    // Update Aftermath Fate bar
-    if (state.fate) {
-      document.getElementById('fateVerdict').textContent = state.fate.verdict;
-      const mShow = state.impacted ? state.fate.coreMass : (state.fate.totalMass || 3);
-      const gNew = Math.cbrt(Math.max(0.01, mShow)); // surface gravity scales as M^(1/3) for constant density!
-      document.getElementById('fateMass').textContent = state.impacted && mShow > 0.2
-        ? `${mShow.toFixed(2)} M⊕ (${gNew.toFixed(2)}g)`
-        : `${(state.fate.totalMass || 0).toFixed(2)} M⊕`;
-      document.getElementById('barMerged').style.width = `${state.fate.mergedPct}%`;
-      document.getElementById('barOrbit').style.width = `${state.fate.orbitPct}%`;
-      document.getElementById('barEscape').style.width = `${state.fate.escPct}%`;
-      document.getElementById('pctMerged').textContent = `${state.fate.mergedPct}%`;
-      document.getElementById('pctOrbit').textContent = `${state.fate.orbitPct}%`;
-      document.getElementById('pctEscape').textContent = `${state.fate.escPct}%`;
-    }
-  }
-
-  function renderPlanetList() {
-    const list = document.getElementById('planetList');
-    list.innerHTML = '';
-    for (const b of state.bodies) {
-      const row = document.createElement('div');
-      row.className = 'planet-row' + (state.camMode === String(b.id) ? ' focused' : '');
-      row.innerHTML = `
-        <div class="p-id">
-          <span class="p-dot" style="background:${b.theme.accent};box-shadow:0 0 8px ${b.theme.accent};"></span>
-          <span>${b.name}</span>
-        </div>
-        <div class="p-stats" id="pstat-${b.id}">0.0 km/s · 100%</div>
-      `;
-      row.addEventListener('click', () => {
-        state.camMode = String(b.id);
-        syncCamPills();
-        renderPlanetList();
-      });
-      list.appendChild(row);
-    }
-  }
-
-  let bannerTimeout = null;
-  function showBanner(msg) {
-    const el = document.getElementById('eventBanner');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(bannerTimeout);
-    bannerTimeout = setTimeout(() => el.classList.remove('show'), 3200);
-  }
-
-  // =========================================================================
-  // CANVAS MOUSE / TOUCH INTERACTION (Pan, Zoom, Aim Vectors, Sling Planets)
-  // =========================================================================
-  const drag = {
-    mode: null, // 'pan', 'vector', 'sling'
-    bodyIdx: -1,
-    startSX: 0, startSY: 0,
-    startCamX: 0, startCamY: 0,
-    startWX: 0, startWY: 0,
-    curSX: 0, curSY: 0,
-    curWX: 0, curWY: 0
-  };
-
-  function findVectorHandle(sx, sy) {
-    if (!state.opts.vectors) return -1;
-    const vecScale = 1.45;
-    for (const b of state.bodies) {
-      if (b.destroyed || b.intactFrac < 0.3) continue;
-      const tip = worldToScreen(b.cx + b.vx * vecScale, b.cy + b.vy * vecScale);
-      if (Math.hypot(tip.x - sx, tip.y - sy) < 16) return b.id;
-    }
-    return -1;
-  }
-
-  canvas.addEventListener('pointerdown', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const w = screenToWorld(sx, sy);
-
-    if (e.shiftKey || state.slingMode) {
-      drag.mode = 'sling';
-      drag.startWX = w.x; drag.startWY = w.y;
-      drag.curWX = w.x; drag.curWY = w.y;
-      drag.curSX = sx; drag.curSY = sy;
-      canvas.setPointerCapture(e.pointerId);
-      return;
-    }
-
-    const vecBody = findVectorHandle(sx, sy);
-    if (vecBody !== -1) {
-      drag.mode = 'vector';
-      drag.bodyIdx = vecBody;
-      canvas.setPointerCapture(e.pointerId);
-      return;
-    }
-
-    drag.mode = 'pan';
-    drag.startSX = sx; drag.startSY = sy;
-    drag.startCamX = state.camX; drag.startCamY = state.camY;
-    state.camMode = 'free';
-    syncCamPills();
-    canvas.setPointerCapture(e.pointerId);
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-
-    if (!drag.mode) {
-      if (!state.slingMode) {
-        canvas.style.cursor = findVectorHandle(sx, sy) !== -1 ? 'pointer' : 'grab';
-      }
-      return;
-    }
-
-    const w = screenToWorld(sx, sy);
-    if (drag.mode === 'pan') {
-      state.camX = drag.startCamX - (sx - drag.startSX) / state.zoom;
-      state.camY = drag.startCamY - (sy - drag.startSY) / state.zoom;
-    } else if (drag.mode === 'vector') {
-      const b = state.bodies[drag.bodyIdx];
-      if (b && !b.destroyed) {
-        const newVx = (w.x - b.cx) / 1.45;
-        const newVy = (w.y - b.cy) / 1.45;
-        const dvx = newVx - b.vx;
-        const dvy = newVy - b.vy;
-        for (let i = b.startIdx; i < b.endIdx; i++) {
-          state.vx[i] += dvx;
-          state.vy[i] += dvy;
-        }
-        b.vx = newVx;
-        b.vy = newVy;
-      }
-    } else if (drag.mode === 'sling') {
-      drag.curSX = sx; drag.curSY = sy;
-      drag.curWX = w.x; drag.curWY = w.y;
-    }
-  });
-
-  canvas.addEventListener('pointerup', (e) => {
-    if (drag.mode === 'sling') {
-      const vx = (drag.startWX - drag.curWX) * 0.48;
-      const vy = (drag.startWY - drag.curWY) * 0.48;
-      const added = addPlanet(
-        drag.startWX, drag.startWY, vx, vy,
-        state.spawnMass, 3,
-        `Rogue-${state.bodies.length + 1}`, 0.14
-      );
-      if (added) {
-        computeForcesAndEnergies(0, false);
-        renderPlanetList();
-        showBanner(`☄ SPAWNED ${added.name.toUpperCase()} (${state.spawnMass} M⊕)`);
-        if (!state.running) setRunning(true);
-      } else {
-        showBanner('MAX PARTICLE CAPACITY REACHED — RESET TO CLEAR');
-      }
-    }
-    drag.mode = null;
-  });
-
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-    state.targetZoom = Math.max(5, Math.min(130, state.targetZoom * factor));
-  }, { passive: false });
-
-  // =========================================================================
-  // UI WIRING
-  // =========================================================================
-  function buildPresetUI() {
-    const grid = document.getElementById('presetGrid');
-    grid.innerHTML = '';
-    for (const p of PRESETS) {
-      const btn = document.createElement('button');
-      btn.className = 'preset-btn';
-      btn.dataset.id = p.id;
-      btn.innerHTML = `
-        <div class="preset-head">
-          <span class="preset-name">${p.name}</span>
-          <span class="preset-tag ${p.tagClass}">${p.tag}</span>
-        </div>
-        <div class="preset-desc">${p.desc}</div>
-      `;
-      btn.addEventListener('click', () => {
-        setRunning(false);
-        loadScenario(p.id, false);
-        setRunning(true);
-      });
-      grid.appendChild(btn);
-    }
-  }
-
-  function updatePresetHighlight() {
-    document.querySelectorAll('.preset-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.id === state.currentPreset);
-    });
-  }
-
-  function syncSlidersToState() {
-    const set = (id, val) => { document.getElementById(id).value = val; };
-    set('sApproach', state.setupApproach);
-    set('sAngle', state.setupAngle);
-    set('sStagger', state.setupStagger);
-    set('sDist', state.setupDist);
-    set('sM0', state.setupMasses[0] || 1.0);
-    set('sM1', state.setupMasses[1] || 1.0);
-    set('sM2', state.setupMasses[2] || 1.0);
-    updateSliderLabels();
-  }
-
-  function updateSliderLabels() {
-    document.getElementById('vApproach').textContent = `${state.setupApproach.toFixed(1)} km/s`;
-    const ang = state.setupAngle;
-    const angTag = ang === 0 ? 'Head-On' : (ang < 30 ? 'Slight Offset' : (ang < 55 ? 'Grazing' : 'Slingshot'));
-    document.getElementById('vAngle').textContent = `${ang}° (${angTag})`;
-    document.getElementById('vStagger').textContent = `${state.setupStagger.toFixed(1)} R⊕`;
-    document.getElementById('vDist').textContent = `${state.setupDist.toFixed(1)} R⊕`;
-    document.getElementById('vGravity').textContent = `${state.gravityMult.toFixed(2)}×`;
-    const elTag = state.elasticity < 0.25 ? 'Rocky' : (state.elasticity < 0.65 ? 'Bouncy' : 'Billiards');
-    document.getElementById('vElastic').textContent = `${state.elasticity.toFixed(2)} (${elTag})`;
-    document.getElementById('vM0').textContent = `${state.setupMasses[0].toFixed(1)} M⊕`;
-    document.getElementById('vM1').textContent = `${state.setupMasses[1].toFixed(1)} M⊕`;
-    document.getElementById('vM2').textContent = `${state.setupMasses[2].toFixed(1)} M⊕`;
-  }
-
-  function syncCamPills() {
-    document.querySelectorAll('[data-cam]').forEach(p => {
-      p.classList.toggle('active', p.dataset.cam === state.camMode);
-    });
-  }
-
-  function setRunning(run) {
-    state.running = run;
-    const btn = document.getElementById('btnPlay');
-    btn.textContent = run ? '⏸ Pause' : (state.simTime > 0 ? '▶ Resume' : '▶ Launch');
-  }
-
-  // Sidebar Tabs
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    });
-  });
-
-  // Sliders
-  document.getElementById('sApproach').addEventListener('input', (e) => {
-    state.setupApproach = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  document.getElementById('sAngle').addEventListener('input', (e) => {
-    state.setupAngle = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  document.getElementById('sStagger').addEventListener('input', (e) => {
-    state.setupStagger = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  document.getElementById('sDist').addEventListener('input', (e) => {
-    state.setupDist = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  document.getElementById('sGravity').addEventListener('input', (e) => {
-    state.gravityMult = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  document.getElementById('sElastic').addEventListener('input', (e) => {
-    state.elasticity = parseFloat(e.target.value);
-    updateSliderLabels();
-  });
-  ['sM0', 'sM1', 'sM2'].forEach((id, idx) => {
-    document.getElementById(id).addEventListener('input', (e) => {
-      state.setupMasses[idx] = parseFloat(e.target.value);
-      updateSliderLabels();
-    });
-  });
-  document.getElementById('btnApplySetup').addEventListener('click', () => {
-    loadScenario(state.currentPreset, true);
-    setRunning(true);
-  });
-
-  // Visual Toggle Chips
-  document.querySelectorAll('.toggle-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const k = chip.dataset.opt;
-      state.opts[k] = !state.opts[k];
-      chip.classList.toggle('on', state.opts[k]);
-      if (k === 'hudRight') {
-        document.getElementById('rightHud').style.display = state.opts.hudRight ? 'flex' : 'none';
-      }
-    });
-  });
-
-  // Camera Pills
-  document.querySelectorAll('[data-cam]').forEach(pill => {
-    pill.addEventListener('click', () => {
-      state.camMode = pill.dataset.cam;
-      syncCamPills();
-      renderPlanetList();
-    });
-  });
-
-  // Playback Dock
-  document.getElementById('btnPlay').addEventListener('click', () => setRunning(!state.running));
-  document.getElementById('btnStep').addEventListener('click', () => {
-    setRunning(false);
-    stepPhysics(0.012);
-    updateBodyTrackers(true);
-    updateTelemetryDOM();
-  });
-  document.getElementById('btnReset').addEventListener('click', () => {
-    setRunning(false);
-    loadScenario(state.currentPreset, true);
-  });
-  document.getElementById('btnCenter').addEventListener('click', () => {
-    state.camMode = 'com';
-    syncCamPills();
-    fitCameraToBodies(false);
-  });
-  document.querySelectorAll('.speed-pill').forEach(p => {
-    p.addEventListener('click', () => {
-      document.querySelectorAll('.speed-pill').forEach(x => x.classList.remove('active'));
-      p.classList.add('active');
-      state.timeScale = parseFloat(p.dataset.speed);
-    });
-  });
-
-  // Top Actions
-  document.getElementById('btnTogglePanel').addEventListener('click', () => {
-    document.getElementById('sidebar').classList.toggle('collapsed');
-  });
-  document.getElementById('btnAudio').addEventListener('click', (e) => {
-    const on = audio.toggle();
-    e.currentTarget.textContent = on ? '🔊 Audio' : '🔇 Audio';
-    e.currentTarget.classList.toggle('active', on);
-  });
-  document.getElementById('btnGuide').addEventListener('click', () => {
-    document.getElementById('guideModal').classList.add('open');
-  });
-  document.getElementById('btnCloseGuide').addEventListener('click', () => {
-    document.getElementById('guideModal').classList.remove('open');
-  });
-  document.getElementById('guideModal').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.remove('open');
-  });
-
-  // Doomsday Interventions
-  function triggerPlasma() {
-    state.doomSabotage = false;
-    document.getElementById('btnDoom').classList.remove('firing');
-    state.plasmaActive = true;
-    state.plasmaTimer = 1.6;
-    document.getElementById('btnPlasma').classList.add('firing');
-    audio.playBeam(false);
-    showBanner(
-      state.plasmaPower < 0.3
-        ? '⚡ REALISTIC FUSION BEAMS — PLANETARY INERTIA TOO HUGE!'
-        : '⚡ PLASMA CANNONS FIRING — DEFLECTING WORLDS'
-    );
-    if (!state.running) setRunning(true);
-  }
-
-  function triggerDoom() {
-    state.plasmaActive = false;
-    document.getElementById('btnPlasma').classList.remove('firing');
-    state.doomSabotage = true;
-    state.doomTimer = 1.8;
-    document.getElementById('btnDoom').classList.add('firing');
-    audio.playBeam(true);
-    showBanner('🜂 DOOM SABOTAGE — REDIRECTING EARTH-10005 INTO NEXUS');
-    if (!state.running) setRunning(true);
-  }
-
-  document.getElementById('btnPlasma').addEventListener('click', triggerPlasma);
-  document.getElementById('btnDoom').addEventListener('click', triggerDoom);
-  document.getElementById('btnBomb').addEventListener('click', () => detonateAntimatter(state.bombTarget));
-
-  document.querySelectorAll('#cannonPowerPills .pill').forEach(p => {
-    p.addEventListener('click', () => {
-      document.querySelectorAll('#cannonPowerPills .pill').forEach(x => x.classList.remove('active'));
-      p.classList.add('active');
-      state.plasmaPower = parseFloat(p.dataset.power);
-    });
-  });
-
-  document.querySelectorAll('#bombTargetPills .pill').forEach(p => {
-    p.addEventListener('click', () => {
-      document.querySelectorAll('#bombTargetPills .pill').forEach(x => x.classList.remove('active-red'));
-      p.classList.add('active-red');
-      state.bombTarget = parseInt(p.dataset.target, 10);
-    });
-  });
-
-  document.getElementById('btnSlingMode').addEventListener('click', (e) => {
+  $('bSling').onclick = () => {
     state.slingMode = !state.slingMode;
-    canvas.classList.toggle('sling-mode', state.slingMode);
-    e.currentTarget.classList.toggle('firing', state.slingMode);
-    e.currentTarget.textContent = state.slingMode ? '☄ Sling Mode ACTIVE (Drag Space)' : '☄ Click & Drag to Sling World';
+    if (state.slingMode) app.selectWeapon(null);
+    syncSling();
+  };
+
+  /* ---------- dock and top bar ---------- */
+  $('bPlay').onclick = () => { $('study').classList.remove('show'); app.toggle(); };
+  $('bStep').onclick = () => app.step();
+  $('bReset').onclick = () => app.reset();
+  $('bFit').onclick = () => app.fitView();
+  all('#speeds button').forEach(b => b.onclick = () => {
+    state.timeScale = +b.dataset.s;
+    all('#speeds button').forEach(q => q.classList.toggle('on', q === b));
+  });
+  const syncPlay = () => { $('bPlay').textContent = state.running ? '⏸ Pause' : (sim.time > 0 ? '▶ Resume' : '▶ Launch'); };
+  app.on('running', run => { if (run) $('study').classList.remove('show'); syncPlay(); });
+
+  $('bPanel').onclick = () => $('sidebar').classList.toggle('collapsed');
+  const sound = () => { const on = app.audio.toggle(); $('bAudio').textContent = on ? '🔊' : '🔇'; $('bAudio').classList.toggle('on', on); };
+  $('bAudio').onclick = sound;
+  $('bGuide').onclick = () => $('guide').classList.add('open');
+  $('bCloseGuide').onclick = () => $('guide').classList.remove('open');
+  $('guide').onclick = e => { if (e.target === $('guide')) $('guide').classList.remove('open'); };
+  all('.tab').forEach(t => t.onclick = () => {
+    all('.tab').forEach(q => q.classList.toggle('active', q === t));
+    all('.pane').forEach(p => p.classList.toggle('active', p.id === `pane-${t.dataset.tab}`));
   });
 
-  document.querySelectorAll('#spawnMassPills .pill').forEach(p => {
-    p.addEventListener('click', () => {
-      document.querySelectorAll('#spawnMassPills .pill').forEach(x => x.classList.remove('active'));
-      p.classList.add('active');
-      state.spawnMass = parseFloat(p.dataset.smass);
-    });
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const preset = PRESETS.find(p => p.key === e.key);
+    if (e.code === 'Space') { e.preventDefault(); $('study').classList.remove('show'); app.toggle(); }
+    else if (preset) app.loadPreset(preset.id, true);
+    else if (k === 'r') app.reset();
+    else if (k === 'a') app.aimMode();
+    else if (k === 'f') toggleOpt('freeze');
+    else if (k === 'p') app.cannons();
+    else if (k === 'd') app.doom();
+    else if (k === 'b') app.bomb(bombTarget);
+    else if (k === 'c') app.fitView();
+    else if (k === 'h') $('sidebar').classList.toggle('collapsed');
+    else if (k === 'm') sound();
+    else if (e.key === 'Escape') {
+      $('guide').classList.remove('open'); $('study').classList.remove('show');
+      app.selectWeapon(null); state.slingMode = false; syncSling();
+    }
+    // a focused button would otherwise "click" again on the next Space
+    if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
   });
+  document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.detail > 0) b.blur(); });
 
-  // Keyboard Shortcuts
-  window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
-    if (e.code === 'Space') { e.preventDefault(); setRunning(!state.running); }
-    else if (e.key === 'r' || e.key === 'R') { setRunning(false); loadScenario(state.currentPreset, true); }
-    else if (e.key === 'p' || e.key === 'P') triggerPlasma();
-    else if (e.key === 'd' || e.key === 'D') triggerDoom();
-    else if (e.key === 'b' || e.key === 'B') detonateAntimatter(state.bombTarget);
-    else if (e.key === 'c' || e.key === 'C') { state.camMode = 'com'; syncCamPills(); fitCameraToBodies(false); }
-    else if (e.key === 'h' || e.key === 'H') document.getElementById('sidebar').classList.toggle('collapsed');
-    else if (e.key === 'Escape') document.getElementById('guideModal').classList.remove('open');
-    else if (e.key >= '1' && e.key <= String(PRESETS.length)) {
-      const p = PRESETS[parseInt(e.key, 10) - 1];
-      if (p) { setRunning(false); loadScenario(p.id, false); setRunning(true); }
-    }
+  /* ---------- banner and freeze card ---------- */
+  let bannerTimer = null;
+  app.on('banner', ({ title, sub, tone }) => {
+    const el = $('banner');
+    el.querySelector('b').textContent = title;
+    el.querySelector('span').textContent = sub || '';
+    el.className = `banner glass show ${tone}`;
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.classList.remove('show'), 4200);
   });
+  app.on('freeze', info => {
+    $('studyTitle').textContent = info.title;
+    $('studyTable').innerHTML = info.rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    $('studyNote').textContent = info.note || '';
+    $('study').classList.add('show');
+  });
+  $('bResume').onclick = () => { $('study').classList.remove('show'); app.resumeSlow(); };
+  $('bLook').onclick = () => $('study').classList.remove('show');
 
-  // =========================================================================
-  // MAIN ANIMATION LOOP
-  // =========================================================================
-  let lastFrame = performance.now();
-  let uiTick = 0;
-
-  function frame(now) {
-    const dtReal = Math.min(0.035, (now - lastFrame) / 1000);
-    lastFrame = now;
-
-    if (state.running) {
-      // Optional cinematic auto slow-mo pulse right at planetary impact!
-      let slowFactor = 1.0;
-      if (state.slowMoPulse > 0) {
-        state.slowMoPulse = Math.max(0, state.slowMoPulse - dtReal);
-        slowFactor = state.opts.autoSlowMo ? 0.28 + 0.72 * Math.max(0, 1 - state.slowMoPulse / 2.6) : 1.0;
-      }
-      // Target sim rate: ~1.1 sim units per real second at 1x speed
-      const simDt = dtReal * 1.1 * state.timeScale * slowFactor;
-      // Fixed max substep size <= 0.008 guarantees numerical stability even at 30+ km/s!
-      const substeps = Math.max(1, Math.min(8, Math.ceil(simDt / 0.008)));
-      const subDt = simDt / substeps;
-      for (let s = 0; s < substeps; s++) {
-        stepPhysics(subDt);
-      }
-      updateBodyTrackers(true);
+  /* ---------- world list ---------- */
+  function renderWorldRows() {
+    $('worldRows').innerHTML = '';
+    for (const b of sim.bodies) {
+      const row = document.createElement('button');
+      row.className = 'prow'; row.dataset.id = b.id;
+      row.innerHTML = `<span><i class="dot" style="background:${b.accent};box-shadow:0 0 8px ${b.accent}"></i>${b.name}</span><span></span>`;
+      row.onclick = () => app.follow(b.id);
+      $('worldRows').appendChild(row);
     }
-
-    updateCamera();
-    renderSpace();
-
-    uiTick++;
-    if (uiTick % 2 === 0) {
-      renderManhattanPOV();
-      renderEnergyGraph();
-      updateTelemetryDOM();
-    }
-
-    requestAnimationFrame(frame);
+    $('momRows').innerHTML = sim.bodies.map(b => `<div class="mrow"><i class="dot" style="background:${b.accent}"></i><span>${b.name}</span><span></span></div>`).join('');
   }
 
-  // Boot! Start immediately in live motion so the 3-Earth incursion unfolds right away!
-  buildPresetUI();
-  loadScenario('triple', false);
-  setRunning(true);
-  requestAnimationFrame(frame);
+  app.on('loaded', () => {
+    renderSlots(); renderForecast(); syncSliders(); renderBomb(); renderWorldRows(); renderWeapon(); syncCam(); syncPlay();
+    all('.preset').forEach(b => b.classList.toggle('on', b.dataset.id === cfg.preset));
+    all('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === cfg.mode));
+    history = []; lastSimTime = -1;
+    $('study').classList.remove('show');
+    const names = sim.bodies.map(b => b.name).join(' · ');
+    $('brandSub').textContent = names;
+    $('brandSub').title = names;
+  });
+  app.on('camera', syncCam);
+  app.on('opts', syncOpts);
+  app.on('tap', b => { app.follow(b.id); if (b.slot >= 0) { slot = b.slot; renderSlots(); } });
+
+  /* ---------- live read-outs ---------- */
+  const clock = t => {
+    const s = Math.floor(t * U.T0_SEC);
+    return [s / 3600, s % 3600 / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':');
+  };
+  function phase() {
+    if (sim.time === 0) return [state.running ? 'APPROACH' : 'READY', 'cool'];
+    if (sim.impacted) {
+      const intact = sim.bodies.reduce((a, b) => a + b.intact, 0) / sim.bodies.length;
+      if (intact < 0.4) return ['ANNIHILATION', 'hot'];
+      return sim.minGap < 0.3 ? ['IMPACT', 'hot'] : ['AFTERMATH', 'warn'];
+    }
+    if (sim.rocheBreached) return ['ROCHE BREACH', 'hot'];
+    if (sim.rocheRatio < 1.8) return ['TIDAL STRESS', 'warn'];
+    return ['APPROACH', 'cool'];
+  }
+  const set = (id, text, cls) => { const el = $(id); el.textContent = text; if (cls !== undefined) el.className = `v ${cls}`; };
+
+  app.on('ui', () => {
+    set('tClock', clock(sim.time));
+    set('tSpeed', `${sim.peakSpeedKms.toFixed(1)} km/s`);
+    const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast ? state.forecast.ratio : 0);
+    $('tBindK').textContent = sim.impact ? 'Impact ÷ binding' : 'Forecast ÷ binding';
+    set('tBind', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 3 ? 'hot' : ratio > 0.8 ? 'warn' : 'cool');
+    const T = sim.peakTemp;
+    set('tTemp', `${T >= 39000 ? '≥ ' : ''}${Math.round(T).toLocaleString()} K`, T > 5000 ? 'hot' : T > 900 ? 'warn' : '');
+    const chicx = sim.heat * U.E0_J / U.CHICXULUB_J;
+    set('tChicx', chicx < 1 ? '0' : formatNum(chicx));
+    const [p, cls] = phase();
+    set('tPhase', p, cls);
+
+    const r = app.readouts();
+    [...$('momRows').children].forEach((row, i) => {
+      const b = r.bodies[i];
+      if (b) row.lastElementChild.textContent = b.body.absorbed ? 'absorbed' : `${formatSci(b.p)} · ${b.speed.toFixed(1)} km/s`;
+    });
+    $('momTotal').textContent = r.total === 0 ? '≈ 0' : formatSci(r.total);
+    $('momNote').textContent = r.delivered > 0
+      ? `Cannons, weapons or new arrivals have added ${formatSci(r.delivered)}. Take that away and the total is exactly what you started with.`
+      : `Added up one by one the pieces have ${formatSci(r.sumOfSizes)}, but they point different ways and cancel.`;
+
+    // energy history only grows while time is moving
+    if (sim.time !== lastSimTime) {
+      lastSimTime = sim.time;
+      history.push({ ke: r.keJ, pe: r.peJ, q: r.heatJ });
+      if (history.length > 220) history.shift();
+    }
+    drawEnergy();
+
+    for (const row of $('worldRows').children) {
+      const b = sim.bodies[+row.dataset.id];
+      if (!b) continue;
+      const txt = b.absorbed ? 'SWALLOWED' : b.destroyed ? 'DESTROYED' : `${Math.round(b.intact * 100)}% intact${b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? ` · ${Math.round(b.atm * 100)}% air` : ''}`;
+      row.lastElementChild.textContent = txt;
+      row.lastElementChild.style.color = b.absorbed || b.destroyed ? '#f43f5e' : b.intact < 0.6 ? '#fb923c' : '';
+      row.classList.toggle('on', app.cam.follow === b.id);
+    }
+    const f = sim.fate();
+    let verdict = 'READY TO LAUNCH';
+    if (!sim.impacted) verdict = sim.time === 0 ? 'READY TO LAUNCH' : sim.rocheBreached ? 'TIDAL STRIPPING' : 'INCURSION IN PROGRESS';
+    else if (sim.bodies.some(b => b.absorbed)) verdict = 'GIANT ATE A WORLD';
+    else if (f.escaped >= 65) verdict = 'SCATTERED TO SPACE';
+    else if (f.merged >= 52 && f.orbit >= 15) verdict = 'BATTLEWORLD + DEBRIS RING';
+    else if (f.merged >= 60) verdict = 'MERGED INTO ONE WORLD';
+    else if (f.orbit >= 38) verdict = 'MOON-FORMING DISK';
+    else verdict = 'MULTI-BODY WRECKAGE';
+    $('fateText').textContent = verdict;
+    $('fateMass').textContent = sim.impacted ? `${massText(f.core)} core` : massText(f.total);
+    $('barM').style.width = `${f.merged}%`; $('barO').style.width = `${f.orbit}%`; $('barE').style.width = `${f.escaped}%`;
+    $('pM').textContent = `${f.merged}%`; $('pO').textContent = `${f.orbit}%`; $('pE').textContent = `${f.escaped}%`;
+
+    drawSky();
+  });
+
+  function drawEnergy() {
+    const c = $('energy').getContext('2d'), w = 584, h = 180;
+    c.fillStyle = '#070b16'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 2;
+    for (let y = 45; y < h; y += 45) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+    if (!history.length) return;
+    let max = 1;
+    for (const p of history) max = Math.max(max, p.ke, p.pe, p.q);
+    for (const [key, color] of [['pe', '#a78bfa'], ['ke', '#38bdf8'], ['q', '#fb923c']]) {
+      c.beginPath();
+      history.forEach((p, i) => {
+        const x = i / Math.max(1, history.length - 1) * w, y = h - 10 - p[key] / (max * 1.12) * (h - 18);
+        i ? c.lineTo(x, y) : c.moveTo(x, y);
+      });
+      c.strokeStyle = color; c.lineWidth = 3.5; c.stroke();
+    }
+    const last = history[history.length - 1];
+    $('legKE').textContent = formatSci(last.ke, 1);
+    $('legPE').textContent = formatSci(last.pe, 1);
+    $('legQ').textContent = formatSci(last.q, 1);
+  }
+
+  /* ---------- what it looks like from world A ---------- */
+  const skyline = [[16, 44], [44, 68], [68, 36], [96, 96], [124, 52], [152, 112], [184, 64], [212, 132], [240, 84], [272, 152], [300, 76], [328, 104], [356, 56], [388, 92], [420, 120], [448, 60], [480, 80], [508, 48], [536, 60]];
+  const motes = Array.from({ length: 30 }, () => ({ x: Math.random() * 584, y: 200 + Math.random() * 60, s: 3 + Math.random() * 5, v: 0.8 + Math.random() * 2.4 }));
+  function drawSky() {
+    const me = sim.bodies[0];
+    if (!me || !opts.hud) return;
+    const c = $('sky').getContext('2d'), w = 584, h = 270;
+    const def = me.def;
+    let pull = 0, gap = Infinity, widest = 0;
+    const seen = [];
+    for (const o of sim.bodies.slice(1)) {
+      if (o.destroyed || o.absorbed) continue;
+      const d = Math.hypot(o.cx - me.cx, o.cy - me.cy);
+      gap = Math.min(gap, Math.max(0, d - me.R - o.R));
+      const fromGround = Math.max(o.R * 1.001, d - me.R);
+      const angle = 2 * Math.asin(Math.min(1, o.R / fromGround)) * 180 / Math.PI;
+      widest = Math.max(widest, angle);
+      pull += sim.settings.gravity * o.M / Math.max(0.3, fromGround * fromGround);
+      seen.push({ o, d, angle });
+    }
+    const g0 = sim.settings.gravity * me.M / (me.R * me.R);
+    const g = Math.max(0, (g0 - pull) * 9.81);
+    const gone = me.destroyed || me.absorbed || me.intact < 0.5 || me.avgTemp > 1500;
+    const dread = Math.min(1, widest / 65);
+
+    const air = def.atmosphere && def.kind === 'rocky' ? def.atmosphere : null;
+    const day = !def.atmosphere ? ['#02040a', '#0a0f1e'] :
+      def.key === 'earth' ? ['#0e2456', '#2f6fd0'] : def.key === 'mars' ? ['#3a2118', '#c08060'] : def.key === 'venus' ? ['#7a4a16', '#d9a45a'] :
+      def.key === 'uranus' || def.key === 'neptune' ? ['#0b2340', '#4aa0c8'] : ['#241a2e', '#b99a78'];
+    const grad = c.createLinearGradient(0, 0, 0, h);
+    if (gone) { grad.addColorStop(0, '#fff7ed'); grad.addColorStop(0.5, '#fb923c'); grad.addColorStop(1, '#7f1d1d'); }
+    else { grad.addColorStop(0, day[0]); grad.addColorStop(1, day[1]); }
+    c.fillStyle = grad; c.fillRect(0, 0, w, h);
+    if (!gone) { c.fillStyle = `rgba(150, 10, 30, ${dread * 0.72})`; c.fillRect(0, 0, w, h); }
+    if (!air || dread > 0.4) {
+      c.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let i = 0; i < 60; i++) c.fillRect((i * 137.5) % w, (i * 71.3) % 190, 2, 2);
+    }
+
+    seen.sort((a, b) => b.d - a.d);
+    seen.forEach((t, i) => {
+      const x = seen.length === 1 ? w * 0.5 : w * (0.28 + i * 0.44);
+      const disc = Math.max(5, t.angle / 115 * w * 0.62);
+      const type = t.o.type, frac = BODIES[type].ringSystem ? 0.43 : 0.8;
+      const size = disc * 2 / frac;
+      c.drawImage(app.renderer.thumbnail(type, 400), x - size / 2, h * 0.43 - Math.min(52, disc * 0.16) - size / 2, size, size);
+    });
+
+    const lift = gone ? 2.6 : g0 > 0 ? Math.max(0, 0.72 - g / (g0 * 9.81)) * 3.8 : 2;
+    if (lift > 0) {
+      c.fillStyle = gone ? '#fde047' : 'rgba(255,220,210,0.85)';
+      for (const m of motes) {
+        if (state.running) { m.y -= m.v * lift; if (m.y < 0) m.y = h - 24; }
+        c.fillRect(m.x, m.y, m.s, m.s);
+      }
+    }
+    c.fillStyle = gone ? '#290d0b' : '#070a13';
+    if (def.key === 'earth') {
+      c.fillRect(0, h - 28, w, 28);
+      for (const [x, bh] of skyline) {
+        const s = gone ? 0.55 : 1;
+        c.fillRect(x, h - 28 - bh * s, 22, bh * s);
+        if (bh > 120) c.fillRect(x + 10, h - 28 - bh * s - 22, 3, 22);
+      }
+    } else {                              // rocky horizon or cloud tops
+      c.fillStyle = def.kind === 'rocky' ? (gone ? '#290d0b' : '#1a1210') : 'rgba(210,190,170,0.35)';
+      c.beginPath(); c.moveTo(0, h);
+      for (let x = 0; x <= w; x += 8) c.lineTo(x, h - 46 - Math.sin(x * 0.021) * 14 - Math.sin(x * 0.083 + 2) * (def.kind === 'rocky' ? 9 : 3));
+      c.lineTo(w, h); c.fill();
+    }
+
+    const place = def.key === 'earth' ? 'Manhattan' : def.kind === 'rocky' ? 'the surface of' : 'the cloud tops of';
+    $('skyTitle').textContent = def.key === 'earth' ? `Manhattan, Earth-${me.universe}` : `From ${place.replace('the ', '')} ${me.name}`;
+    $('skyG').textContent = gone ? '0.0 m/s²' : `${g.toFixed(g < 10 ? 2 : 1)} m/s²`;
+    $('skyFill').textContent = `${Math.min(180, widest).toFixed(1)}°`;
+    const km = gap * U.R_EARTH_KM;
+    $('skyGap').textContent = gap === Infinity ? '—' : km < 10 ? 'CONTACT' : km > 9999 ? `${formatNum(km)} km` : `${Math.round(km).toLocaleString()} km`;
+    const badge = gone ? 'VAPORIZED' : g < g0 * 9.81 * 0.5 ? 'LOW-G ANOMALY' : dread > 0.3 ? (air ? 'CRIMSON SKY' : 'LOOMING') : 'CLEAR SKY';
+    $('skyBadge').textContent = badge;
+    $('skyCard').classList.toggle('alert', badge !== 'CLEAR SKY');
+  }
+
+  syncOpts();
+  app.start('triple');
 })();
 </script>
 </body>

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1458e0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>WORLD WATCH — pocket planet tracker</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%231458e0' d='M0 0h8v8H0z'/><path fill='%2338bdf8' d='M2 1h4v1h1v4H6v1H2V6H1V2h1z'/><path fill='%2322c55e' d='M2 2h2v2H2zM4 4h2v2H4z'/></svg>">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: #04060f; overscroll-behavior: none; }
+  body { font-family: ui-monospace, Menlo, Consolas, monospace; color: #fff; user-select: none; -webkit-user-select: none; display: grid; place-items: center; }
+  button, a { font: inherit; color: inherit; border: none; background: none; cursor: pointer; text-decoration: none; touch-action: manipulation; }
+  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; pointer-events: none; }
+
+  /* the handset */
+  .device {
+    width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: 980px;
+    padding: max(7px, env(safe-area-inset-top)) 6px max(8px, env(safe-area-inset-bottom));
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px 5px;
+    background: radial-gradient(120% 60% at 30% 0%, #55a6ff, #1b6bf2 45%, #1047c4 85%, #0b348f);
+    border-radius: 34px; border: 3px solid #0a2c7c;
+    box-shadow: inset 0 3px 0 rgba(255,255,255,.45), inset 0 -6px 0 rgba(0,0,0,.28), inset 3px 0 0 rgba(255,255,255,.18), 0 20px 60px rgba(0,0,0,.6);
+  }
+  .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 2px 10px; min-height: 30px; }
+  .led { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #0a2c7c; background: #7dffb0; box-shadow: 0 0 8px #3dff88, inset 2px 2px 0 rgba(255,255,255,.8); flex: none; }
+  .led.red { width: 8px; height: 8px; background: #ff5a4d; box-shadow: 0 0 6px #ff5a4d; border-width: 1px; animation: blink 1.4s steps(2, end) infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .head .name { flex: 1; display: flex; justify-content: center; }
+  .chipbtn { background: #0a2c7c; border-radius: 8px; padding: 6px 8px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.4); }
+
+  .rail { display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; background: rgba(6, 30, 96, .42); border-radius: 22px; box-shadow: inset 0 3px 5px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.25); padding: 4px 0; min-height: 0; overflow: hidden; }
+  .round { width: 44px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .round i {
+    width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; border: 2px solid #5d1206;
+    background: radial-gradient(circle at 34% 28%, #ffb199, #ff4b34 45%, #c81e0c);
+    box-shadow: 0 4px 0 #6d1507, inset 0 -3px 5px rgba(0,0,0,.25);
+  }
+  .round.amber i { background: radial-gradient(circle at 34% 28%, #ffe1a3, #ff9d1f 45%, #d96a00); border-color: #6b3200; box-shadow: 0 4px 0 #824000, inset 0 -3px 5px rgba(0,0,0,.2); }
+  .round:active i, .round.on i { transform: translateY(3px); box-shadow: 0 1px 0 #6d1507; }
+  .round.on i { outline: 2px solid #fff; outline-offset: 1px; }
+
+  .screenwrap { position: relative; min-width: 0; min-height: 0; background: #0a1030; border: 4px solid #06184c; border-radius: 16px; box-shadow: 0 0 0 2px #6db4ff, inset 0 0 22px rgba(0,0,0,.7); overflow: hidden; }
+  #gl, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  #overlay { touch-action: none; }
+  .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; z-index: 2; }
+  .screenwrap.jolt > canvas { animation: jolt .55s steps(8, end); }
+  @keyframes jolt { 0% { transform: translate(-9px, 2px) skewX(6deg); } 25% { transform: translate(8px, -3px); filter: hue-rotate(90deg) contrast(1.6); } 50% { transform: translate(-5px, 0) skewX(-4deg); } 75% { transform: translate(3px, 2px); filter: invert(.15); } 100% { transform: none; } }
+
+  .hud { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; display: flex; justify-content: space-between; gap: 4px; pointer-events: none; }
+  .hud div { background: rgba(5, 10, 34, .72); border: 1px solid #2f63c8; border-radius: 4px; padding: 3px 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+  .alert { position: absolute; left: 6px; right: 6px; top: 38px; z-index: 4; display: flex; gap: 8px; align-items: center; background: #ff8c1a; border: 2px solid #3b1600; box-shadow: 0 0 0 2px #ffc36b, 4px 5px 0 rgba(0,0,0,.45); padding: 7px 8px; transform: translateX(-115%); transition: transform .25s steps(5, end); pointer-events: none; }
+  .alert.show { transform: none; }
+  .alert.bad { background: #ff5a1f; }
+  .alert .lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+  .armed { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 4; background: #e0230f; border: 2px solid #fff; padding: 7px 10px; display: none; white-space: nowrap; box-shadow: 3px 4px 0 rgba(0,0,0,.45); }
+  .armed.show { display: block; }
+
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 64%; display: none; flex-direction: column; background: #0b1440; border-top: 3px solid #6db4ff; box-shadow: 0 -8px 20px rgba(0,0,0,.5); }
+  .sheet.show { display: flex; }
+  .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 10px; background: #12215f; }
+  .x { background: #ff4b34; border: 2px solid #5d1206; width: 28px; height: 28px; display: grid; place-items: center; }
+  .sheet-b { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 5px; align-items: stretch; }
+  .row > * { flex: 1; min-width: 0; }
+  .opt { background: #17286e; border: 2px solid #2f63c8; padding: 8px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 36px; text-align: center; }
+  .opt.on { background: #ff8c1a; border-color: #ffd9a0; }
+  .opt.go { background: #18a34a; border-color: #8dffb6; }
+  .opt.bad { background: #c81e0c; border-color: #ffb199; }
+  .planets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .planets .opt { padding: 4px 0; gap: 2px; min-width: 0; overflow: hidden; }
+  .opt canvas { max-width: 100%; }
+  .list .opt { align-items: flex-start; text-align: left; padding: 8px; }
+  .label { display: flex; justify-content: space-between; gap: 6px; }
+  input[type=range] { width: 100%; height: 30px; -webkit-appearance: none; appearance: none; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 10px; background: #050a26; border: 2px solid #2f63c8; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 26px; margin-top: -10px; background: #ff8c1a; border: 2px solid #fff; }
+  input[type=range]::-moz-range-track { height: 8px; background: #050a26; border: 2px solid #2f63c8; }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 22px; border-radius: 0; background: #ff8c1a; border: 2px solid #fff; }
+
+  .foot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
+  .drive { display: flex; gap: 8px; align-items: stretch; }
+  .big { flex: 1; height: 44px; border-radius: 14px; border: 2px solid #6b3200; background: linear-gradient(#ffbe4d, #ff8c1a 55%, #e56f00); box-shadow: 0 4px 0 #824000; display: grid; place-items: center; }
+  .small { width: 74px; flex: none; background: linear-gradient(#e9f1ff, #b9ccf2); border-color: #0a2c7c; box-shadow: 0 4px 0 #0a2c7c; }
+  .big:active { transform: translateY(3px); box-shadow: 0 1px 0 #824000; }
+  .toggles { display: flex; justify-content: space-between; gap: 5px; padding-top: 2px; }
+  .pill { flex: 1; min-width: 0; height: 30px; border-radius: 99px; border: 2px solid #064d23; background: #0f5a30; box-shadow: inset 0 3px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #06331a; flex: none; }
+  .pill.on { background: linear-gradient(#6dff9e, #1fc45c); box-shadow: inset 0 -3px 0 rgba(0,0,0,.2), 0 0 10px rgba(80,255,140,.55); }
+  .pill.on::before { background: #fff; }
+
+  /* phone held sideways: a wider handset with the bottom controls on one line */
+  @media (orientation: landscape) {
+    .device { max-width: 900px; padding: 5px max(8px, env(safe-area-inset-right)) 7px max(8px, env(safe-area-inset-left)); gap: 4px 5px; border-radius: 24px; }
+    .head { min-height: 24px; }
+    .foot { flex-direction: row; align-items: center; }
+    .drive { flex: 1; } .toggles { flex: 2; padding: 0; }
+    .big { height: 34px; }
+    .rail .round i { width: 36px; height: 36px; }
+    .round { gap: 1px; }
+    .sheet { left: auto; width: min(330px, 70%); top: 0; max-height: none; border-left: 3px solid #6db4ff; }
+  }
+  #nogl { position: fixed; inset: 0; display: none; place-items: center; padding: 30px; text-align: center; background: #04060f; z-index: 20; }
+</style>
+</head>
+<body>
+
+<div id="nogl">This tracker needs WebGL 2. Try updating your phone's browser.</div>
+
+<div class="device">
+  <header class="head">
+    <span class="led"></span><span class="led red"></span>
+    <span class="name" id="brand"></span>
+    <a class="chipbtn" href="index.html" aria-label="Desktop version" data-t="DESKTOP" data-s="1"></a>
+  </header>
+
+  <nav class="rail">
+    <button class="round" data-sheet="sightings" aria-label="Scenarios"><i data-icon="radar"></i><span data-t="SPOT" data-s="1"></span></button>
+    <button class="round" data-sheet="worlds" aria-label="Choose planets"><i data-icon="globe"></i><span data-t="WORLDS" data-s="1"></span></button>
+    <button class="round" id="bAim" aria-label="Aim planets"><i data-icon="arrow"></i><span data-t="AIM" data-s="1"></span></button>
+  </nav>
+
+  <main class="screenwrap" id="screen">
+    <canvas id="gl"></canvas>
+    <canvas id="overlay"></canvas>
+    <div class="scan"></div>
+    <div class="hud">
+      <div><span data-t="SPEED" data-s="1" data-c="#8fb4ff"></span><span id="hSpeed"></span></div>
+      <div><span data-t="HEAT" data-s="1" data-c="#8fb4ff"></span><span id="hTemp"></span></div>
+      <div><span data-t="MOMENTUM" data-s="1" data-c="#8fb4ff"></span><span id="hMom"></span></div>
+    </div>
+    <div class="alert" id="alert"><span id="aIcon"></span><div class="lines" id="aLines"></div></div>
+    <button class="armed" id="armed" data-t="TAP A PLANET!  X" data-s="1"></button>
+    <section class="sheet" id="sheet">
+      <div class="sheet-h"><span id="sheetTitle"></span><button class="x" id="bClose" aria-label="Close" data-t="X" data-s="2"></button></div>
+      <div class="sheet-b" id="sheetBody"></div>
+    </section>
+  </main>
+
+  <nav class="rail">
+    <button class="round amber" data-sheet="weapons" aria-label="Weapons"><i data-icon="bolt"></i><span data-t="ZAP" data-s="1"></span></button>
+    <button class="round amber" data-sheet="laws" aria-label="Gravity and speed"><i data-icon="gee"></i><span data-t="GRAVITY" data-s="1"></span></button>
+    <button class="round amber" data-sheet="data" aria-label="Readouts"><i data-icon="bars"></i><span data-t="DATA" data-s="1"></span></button>
+  </nav>
+
+  <footer class="foot">
+    <div class="drive">
+      <button class="big" id="bPlay"></button>
+      <button class="big small" id="bReset" aria-label="Reset" data-t="RESET" data-s="1" data-c="#0a2c7c"></button>
+    </div>
+    <div class="toggles">
+      <button class="pill" data-opt="freeze"><span data-t="FREEZE" data-s="1"></span></button>
+      <button class="pill" data-opt="slowmo"><span data-t="SLOW" data-s="1"></span></button>
+      <button class="pill" data-opt="labels"><span data-t="NAMES" data-s="1"></span></button>
+      <button class="pill" data-opt="grid"><span data-t="GRID" data-s="1"></span></button>
+      <button class="pill" id="bSound"><span data-t="SOUND" data-s="1"></span></button>
+    </div>
+  </footer>
+</div>
+
+<script src="shared/data.js"></script>
+<script src="shared/sim.js"></script>
+<script src="shared/render.js"></script>
+<script src="shared/app.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { U, BODIES, BODY_ORDER, PRESETS, SLOTS, formatSci, formatNum } = Lab.data;
+  const $ = id => document.getElementById(id);
+  const all = sel => [...document.querySelectorAll(sel)];
+  const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+
+  // The handset is its own gadget: no film, studio or character names on this page
+  const RENAME = {
+    triple: { desc: 'All three worlds converge at 120°.' },
+    staggered: { name: '2 at a Time: Staggered Strike' },
+    defense: { tag: 'Rescue Plan' }
+  };
+  for (const p of PRESETS) Object.assign(p, RENAME[p.id]);
+
+  /* ---------- a hand-made 5×7 pixel font (five columns per glyph, top bit first) ---------- */
+  const GLYPHS = {
+    '!': '00005F0000', '"': '0007000700', '#': '147F147F14', '%': '2313086462', '&': '3649552250', "'": '0005030000',
+    '(': '001C224100', ')': '0041221C00', '*': '14083E0814', '+': '08083E0808', ',': '0050300000', '-': '0808080808',
+    '.': '0060600000', '/': '2010080402', '0': '3E5149453E', '1': '00427F4000', '2': '4261514946', '3': '2141454B31',
+    '4': '1814127F10', '5': '2745454539', '6': '3C4A494930', '7': '0171090503', '8': '3649494936', '9': '064949291E',
+    ':': '0036360000', '<': '0814224100', '=': '1414141414', '>': '0041221408', '?': '0201510906',
+    A: '7E1111117E', B: '7F49494936', C: '3E41414122', D: '7F4141221C', E: '7F49494941', F: '7F09090901',
+    G: '3E4149497A', H: '7F0808087F', I: '00417F4100', J: '2040413F01', K: '7F08142241', L: '7F40404040',
+    M: '7F020C027F', N: '7F0408107F', O: '3E4141413E', P: '7F09090906', Q: '3E4151215E', R: '7F09192946',
+    S: '4649494931', T: '01017F0101', U: '3F4040403F', V: '1F2040201F', W: '3F4038403F', X: '6314081463',
+    Y: '0708700807', Z: '6151494543',
+    '×': '2214081422', '÷': '08082A0808', '°': '0609090600', '⊕': '1C2A7F2A1C', '·': '0000080000', '~': '0804081008',
+    '^': '0402010204', '▶': '007F3E1C08', '⏸': '7F7F007F7F'
+  };
+  const SUPER = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-' };
+  const clean = str => String(str)
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => '^' + [...m].map(c => SUPER[c]).join(''))
+    .replace(/[’‘]/g, "'").replace(/[—–]/g, '-').replace(/≥/g, '>').replace(/≈/g, '~').replace(/½/g, '1/2')
+    .toUpperCase();
+
+  function glyphs(ctx, str, x, y, color, s) {
+    ctx.fillStyle = color;
+    for (let i = 0; i < str.length; i++) {
+      const g = GLYPHS[str[i]];
+      if (!g) continue;
+      for (let c = 0; c < 5; c++) {
+        const bits = parseInt(g.substr(c * 2, 2), 16);
+        for (let r = 0; r < 7; r++) if (bits & (1 << r)) ctx.fillRect(x + (i * 6 + c) * s, y + r * s, s, s);
+      }
+    }
+  }
+  // A canvas holding (optionally word-wrapped) pixel text; s = CSS pixels per font pixel
+  function pixelText(str, s = 1, color = '#fff', maxW = 0, shadow = true) {
+    const per = maxW ? Math.max(4, Math.floor(maxW / (6 * s))) : 999;
+    const lines = [];
+    for (const para of clean(str).split('\n')) {
+      let line = '';
+      for (const word of para.split(' ')) {
+        const next = line ? line + ' ' + word : word;
+        if (next.length > per && line) { lines.push(line); line = word; } else line = next;
+      }
+      lines.push(line);
+    }
+    const w = Math.max(1, ...lines.map(l => l.length * 6 - 1)) + 1, h = lines.length * 10 - 2;
+    const dpr = 2, c = el('canvas', 'px');
+    c.width = w * s * dpr; c.height = h * s * dpr;
+    c.style.width = `${w * s}px`; c.style.height = `${h * s}px`;
+    c.style.maxWidth = '100%'; c.style.objectFit = 'contain';
+    const ctx = c.getContext('2d');
+    lines.forEach((l, i) => {
+      if (shadow) glyphs(ctx, l, s * dpr, (i * 10 + 1) * s * dpr, 'rgba(0,0,0,.5)', s * dpr);
+      glyphs(ctx, l, 0, i * 10 * s * dpr, color, s * dpr);
+    });
+    c.setAttribute('aria-label', str);
+    return c;
+  }
+  // only redraw a label when its words change
+  function write(node, str, s = 1, color = '#fff', maxW = 0) {
+    const key = [str, s, color, maxW].join('|');
+    if (node.dataset.key === key) return;
+    node.dataset.key = key;
+    node.replaceChildren(pixelText(str, s, color, maxW));
+  }
+
+  /* ---------- pixel icons for the side buttons ---------- */
+  const ICONS = {
+    radar: ['..#####..', '.#.....#.', '#...#...#', '#..#....#', '#.#.#...#', '#....#..#', '#.......#', '.#.....#.', '..#####..'],
+    globe: ['..#####..', '.##.####.', '###..####', '####.##.#', '#########', '##.######', '#...####.', '.#.#####.', '..#####..'],
+    arrow: ['.....####', '......###', '.....####', '....###.#', '...###...', '..###....', '.###.....', '###......', '##.......'],
+    bolt: ['....####.', '...####..', '..####...', '.#######.', '....###..', '...###...', '..###....', '..##.....', '.#.......'],
+    gee: ['..#####..', '.##...##.', '##.......', '##.......', '##..####.', '##....##.', '##....##.', '.##..###.', '..####.#.'],
+    bars: ['......##.', '......##.', '...##.##.', '...##.##.', '...##.##.', '##.##.##.', '##.##.##.', '##.##.##.', '#########'],
+    ping: ['....#....', '...###...', '...###...', '..#.#.#..', '..#.#.#..', '.#######.', '.###.###.', '#########', '.........']
+  };
+  function icon(name, s = 3, color = '#fff') {
+    const rows = ICONS[name], c = el('canvas', 'px');
+    c.width = 9 * s; c.height = 9 * s;
+    const ctx = c.getContext('2d');
+    rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') { ctx.fillStyle = color; ctx.fillRect(x * s, y * s, s, s); } }));
+    return c;
+  }
+
+  /* ---------- the game ---------- */
+  const screen = $('screen');
+  let sheet = null;
+  const app = Lab.app.create({
+    canvas: $('gl'), overlay: $('overlay'), touch: true, detail: 0.72, letterbox: false,
+    render: { pixel: 2, texW: 512, sky: [0.03, 0.055, 0.2], nebula: 0.25 },
+    size: () => [screen.clientWidth, screen.clientHeight],
+    insets: () => {
+      const s = $('sheet'), side = sheet && s.offsetWidth < screen.clientWidth - 4;
+      return { left: 4, right: side ? s.offsetWidth + 4 : 4, top: 40, bottom: sheet && !side ? s.offsetHeight + 4 : 20 };
+    },
+    drawText(ctx, str, x, y, color) {
+      // draw straight into the low-resolution buffer so the letters stay crisp
+      const m = ctx.getTransform(), t = clean(str);
+      const w = t.length * 6 - 1;
+      let px = Math.round(m.a * x + m.e - w / 2);
+      const py = Math.round(m.d * y + m.f - 3);
+      px = Math.max(1, Math.min(ctx.canvas.width - w - 1, px));
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]]) glyphs(ctx, t, px + dx, py + dy, '#050a22', 1);
+      glyphs(ctx, t, px, py, color, 1);
+      ctx.restore();
+    }
+  });
+  if (!app) { $('nogl').style.display = 'grid'; return; }
+  const { sim, cfg, cam, opts, state } = app;
+  window.__lab = app;
+  opts.roche = false; opts.trails = false; opts.grid = true;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const portrait = () => screen.clientHeight > screen.clientWidth * 1.1;
+  cfg.rotate = portrait() ? Math.PI / 2 : 0;       // stack the worlds to suit a tall screen
+
+  all('[data-t]').forEach(n => write(n, n.dataset.t, +n.dataset.s, n.dataset.c || '#fff'));
+  all('[data-icon]').forEach(n => n.appendChild(icon(n.dataset.icon)));
+  write($('brand'), 'WORLD WATCH', 2);
+  $('aIcon').appendChild(icon('ping', 3, '#3b1600'));
+
+  /* ---------- planet portraits, crunched down to pixel art ---------- */
+  const portraits = {};
+  function portrait32(type) {
+    if (!portraits[type]) {
+      const big = app.renderer.thumbnail(type, 96);
+      const c = el('canvas'); c.width = c.height = 24;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(big, 0, 0, 24, 24);
+      const img = ctx.getImageData(0, 0, 24, 24), d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(d[i + k] * 1.15 / 42) * 42);
+        d[i + 3] = d[i + 3] > 90 ? 255 : 0;
+      }
+      ctx.putImageData(img, 0, 0);
+      portraits[type] = c;
+    }
+    const copy = el('canvas', 'px'); copy.width = copy.height = 24;
+    copy.style.width = copy.style.height = '40px';
+    copy.getContext('2d').drawImage(portraits[type], 0, 0);
+    return copy;
+  }
+
+  /* ---------- alerts ---------- */
+  let alertTimer = null, alertHold = 0;
+  function alertBox(title, sub, bad, ms = 3400, priority = false) {
+    if (!priority && performance.now() < alertHold) return;
+    if (priority) alertHold = performance.now() + 2200;
+    const box = $('alert'), width = screen.clientWidth - 70;
+    $('aLines').replaceChildren(pixelText(title, 2, '#fff', width), pixelText(sub, 1, '#3b1600', width, false));
+    box.className = `alert show${bad ? ' bad' : ''}`;
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(() => box.classList.remove('show'), ms);
+  }
+  const place = () => (sim.bodies[0] ? sim.bodies[0].name : '????');
+
+  app.on('banner', ({ title, sub, tone }) => {
+    if (title === 'DOOM SABOTAGE') title = 'SABOTAGE!';
+    if (title.startsWith('ANTIMATTER CORE')) sub = 'Core charge fired.';
+    if (title.startsWith('ROGUE')) alertBox('NEW SIGHTING', 'LOCATION: ????\nROGUE BLACK HOLE', true);
+    else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
+    else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) alertBox('INCURSION!', `LOCATION: ${place()}\n${title.replace('IMPACT: ', '')}`, true);
+    else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
+    else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
+  });
+
+  // a world is gone: static, a jolt, and pull right back out to space
+  let zoomBack = null;
+  app.on('lost', ({ body, how }) => {
+    const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
+    alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true);
+    if (!reduceMotion) {
+      state.glitch = 1;
+      screen.classList.remove('jolt'); void screen.offsetWidth; screen.classList.add('jolt');
+    }
+    app.audio.tone('square', 900, 60, 0.5, 0.06);
+    if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([60, 40, 90]);
+    app.follow('free');
+    cam.tz = Math.max(2, cam.tz * 0.45);
+    clearTimeout(zoomBack);
+    zoomBack = setTimeout(() => app.fitView(), 2600);
+  });
+
+  /* ---------- sheets ---------- */
+  let slot = 0, weaponChoice = 'impactor', bombTarget = 0;
+  const opt = (label, on, fn, cls = '', s = 1) => {
+    const b = el('button', `opt ${cls}${on ? ' on' : ''}`);
+    b.appendChild(pixelText(label, s));
+    b.onclick = fn;
+    return b;
+  };
+  const row = (...kids) => { const r = el('div', 'row'); r.append(...kids); return r; };
+  const note = (text, color = '#bcd3ff') => pixelText(text, 1, color, screen.clientWidth - 24, false);
+
+  function slider(label, value, min, max, step, fmt, onInput, onDone) {
+    const box = el('div'), head = el('div', 'label'), name = el('span'), val = el('span'), input = el('input');
+    write(name, label);
+    write(val, fmt(value), 1, '#ffb45c');
+    head.append(name, val);
+    Object.assign(input, { type: 'range', min, max, step, value });
+    input.setAttribute('aria-label', label);
+    input.oninput = () => { write(val, fmt(+input.value), 1, '#ffb45c'); onInput(+input.value); };
+    if (onDone) input.onchange = onDone;
+    box.append(head, input);
+    return box;
+  }
+
+  const SHEETS = {
+    sightings: ['SIGHTINGS', body => {
+      const list = el('div', 'list'); list.style.display = 'flex'; list.style.flexDirection = 'column'; list.style.gap = '6px';
+      for (const p of PRESETS) {
+        const b = el('button', 'opt' + (cfg.preset === p.id ? ' on' : ''));
+        b.append(pixelText(p.name, 1, '#fff', screen.clientWidth - 40), pixelText(p.tag, 1, '#ffd9a0'));
+        b.onclick = () => { closeSheet(); app.loadPreset(p.id, true); alertBox('NEW SIGHTING', `LOCATION: ????\n${p.name}`, false); };
+        list.appendChild(b);
+      }
+      body.appendChild(list);
+    }],
+
+    worlds: ['WORLDS', body => {
+      const mode = m => () => {
+        cfg.mode = m; cfg.stagger = m === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0; cfg.aims = [null, null, null];
+        app.build(false); renderSheet();
+      };
+      body.appendChild(row(opt('3 AT ONCE', cfg.mode === 'triple', mode('triple')), opt('2 THEN 1', cfg.mode === 'staggered', mode('staggered')), opt('DUEL', cfg.mode === 'double', mode('double'))));
+      const count = cfg.mode === 'double' ? 2 : 3;
+      if (slot >= count) slot = 0;
+      body.appendChild(row(...cfg.slots.slice(0, count).map((s, i) => {
+        const b = el('button', 'opt' + (i === slot ? ' on' : ''));
+        b.append(portrait32(s.type), pixelText(BODIES[s.type].name, 1));
+        b.onclick = () => { slot = i; renderSheet(); };
+        return b;
+      })));
+      const grid = el('div', 'planets');
+      for (const key of BODY_ORDER) {
+        const b = el('button', 'opt' + (cfg.slots[slot].type === key ? ' go' : ''));
+        b.append(portrait32(key), pixelText(BODIES[key].name.slice(0, 7), 1));
+        b.setAttribute('aria-label', BODIES[key].name);
+        b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; app.build(false); renderSheet(); };
+        grid.appendChild(b);
+      }
+      body.appendChild(grid);
+      const def = BODIES[cfg.slots[slot].type];
+      body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => app.build(false)));
+      body.appendChild(note(`${def.fact}\nBINDING ENERGY ${formatSci(def.bindingJ, 1)} J`));
+      body.appendChild(note(def.breakup, '#ffb199'));
+      body.appendChild(opt('DONE - BACK TO SPACE', false, closeSheet, 'go'));
+    }],
+
+    weapons: ['ZAP A WORLD', body => {
+      const pick = w => () => { weaponChoice = w; renderSheet(); };
+      body.appendChild(row(opt('IMPACTOR', weaponChoice === 'impactor', pick('impactor')), opt('ANTIMATTER', weaponChoice === 'antimatter', pick('antimatter')), opt('BLACK HOLE', weaponChoice === 'blackhole', pick('blackhole'))));
+      const w = app.WEAPONS[weaponChoice];
+      const info = el('div');
+      const paint = () => {
+        const r = app.weaponReadout(weaponChoice);
+        write(info, `${r.title}\n${r.lines.join('\n')}`, 1, '#bcd3ff', screen.clientWidth - 24);
+      };
+      body.appendChild(slider('POWER', state.weapon.power[weaponChoice], w.min, w.max, w.step, () => '', v => { state.weapon.power[weaponChoice] = v; paint(); }));
+      paint();
+      body.appendChild(info);
+      body.appendChild(opt('ARM IT', false, () => { closeSheet(); app.selectWeapon(weaponChoice); }, 'bad', 2));
+      body.appendChild(note('PLASMA CANNONS'));
+      body.appendChild(row(
+        opt('PUSH APART', false, () => { closeSheet(); app.cannons(); }, 'go'),
+        opt('SABOTAGE', false, () => { closeSheet(); app.doom(); }, 'bad')
+      ));
+      const targets = sim.bodies.slice(0, 3);
+      if (bombTarget >= targets.length) bombTarget = 0;
+      body.appendChild(note('ANTIMATTER CORE BOMB'));
+      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }))));
+      body.appendChild(opt('DETONATE CORE', false, () => { closeSheet(); app.bomb(bombTarget); }, 'bad'));
+    }],
+
+    laws: ['GRAVITY LAB', body => {
+      body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, v => { sim.settings.gravity = v; app.updateForecast(); }));
+      body.appendChild(note('SET IT TO 0 MID-CRASH AND WATCH EVERYTHING FLY OFF.'));
+      const rebuild = () => { cfg.aims = [null, null, null]; app.build(false); };
+      body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild));
+      body.appendChild(slider('IMPACT ANGLE', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild));
+      body.appendChild(note('PLAYBACK SPEED'));
+      body.appendChild(row(...[0.1, 0.35, 1, 2.5].map(v => opt(`${v}×`, state.timeScale === v, () => { state.timeScale = v; renderSheet(); }))));
+    }],
+
+    data: ['READINGS', body => {
+      const out = el('div'); out.id = 'dataOut'; out.style.display = 'flex'; out.style.flexDirection = 'column'; out.style.gap = '7px';
+      body.appendChild(out);
+      renderData();
+    }]
+  };
+
+  function renderData() {
+    const out = $('dataOut');
+    if (!out) return;
+    const r = app.readouts(), f = sim.fate(), w = screen.clientWidth - 24;
+    const line = (a, b, color = '#fff') => {
+      const d = el('div', 'label');
+      d.append(pixelText(a, 1, '#8fb4ff'), pixelText(b, 1, color));
+      return d;
+    };
+    const kids = [
+      line('TOTAL MOMENTUM', r.total === 0 ? '~0' : formatSci(r.total, 1), '#7dffb0'),
+      ...r.bodies.map(b => line(b.body.name, b.body.absorbed ? 'ABSORBED' : `${formatSci(b.p, 1)}`, b.body.accent)),
+      pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#bcd3ff', w, false),
+      line('MOTION ENERGY', `${formatSci(r.keJ, 1)} J`, '#7dd3fc'),
+      line('GRAVITY ENERGY', `${formatSci(r.peJ, 1)} J`, '#c4b5fd'),
+      line('HEAT', `${formatSci(r.heatJ, 1)} J`, '#fdba74')
+    ];
+    const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast ? state.forecast.ratio : 0);
+    kids.push(line(sim.impact ? 'IMPACT / BINDING' : 'FORECAST / BINDING', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 1 ? '#ff8a75' : '#fff'));
+    if (!sim.impacted && state.forecast) kids.push(line('FORECAST', state.forecast.outcome, '#ffb45c'));
+    kids.push(line('CORE / ORBIT / GONE', `${f.merged}% / ${f.orbit}% / ${f.escaped}%`, '#ffb45c'));
+    out.replaceChildren(...kids);
+  }
+
+  function renderSheet() {
+    if (!sheet) return;
+    const body = $('sheetBody'), top = body.scrollTop;
+    const [title, fill] = SHEETS[sheet];
+    write($('sheetTitle'), title, 2, '#ffb45c');
+    body.replaceChildren();
+    fill(body);
+    body.scrollTop = top;
+  }
+  function openSheet(name) {
+    if (sheet === name) return closeSheet();
+    app.selectWeapon(null);
+    sheet = name;
+    $('sheet').classList.add('show');
+    $('alert').classList.remove('show');
+    $('sheetBody').scrollTop = 0;
+    renderSheet();
+    all('[data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === name));
+    app.fitView();
+  }
+  function closeSheet() {
+    sheet = null;
+    $('sheet').classList.remove('show');
+    all('[data-sheet]').forEach(b => b.classList.remove('on'));
+    app.fitView();
+  }
+  all('[data-sheet]').forEach(b => b.onclick = () => openSheet(b.dataset.sheet));
+  $('bClose').onclick = closeSheet;
+
+  /* ---------- buttons ---------- */
+  function syncPlay() {
+    const label = state.running ? '⏸ PAUSE' : sim.time > 0 ? '▶ RESUME' : '▶ LAUNCH';
+    write($('bPlay'), label, 2);
+  }
+  $('bPlay').onclick = () => { if (sheet) closeSheet(); app.toggle(); };
+  $('bReset').onclick = () => { if (sheet) closeSheet(); app.reset(); };
+  $('bAim').onclick = () => {
+    if (sheet) closeSheet();
+    app.selectWeapon(null);
+    app.aimMode();
+    alertBox('AIM MODE', 'DRAG THE ARROW TIPS,\nTHEN PRESS LAUNCH.', false);
+  };
+  const syncOpts = () => all('[data-opt]').forEach(b => {
+    b.classList.toggle('on', !!opts[b.dataset.opt]);
+    b.setAttribute('aria-pressed', !!opts[b.dataset.opt]);
+  });
+  all('[data-opt]').forEach(b => b.onclick = () => {
+    const k = b.dataset.opt;
+    opts[k] = !opts[k];
+    if (k === 'freeze') { state.frozeThisRun = false; if (opts[k]) alertBox('FREEZE ON', 'TIME STOPS AT THE MOMENT OF IMPACT.', false, 2200); }
+    syncOpts();
+  });
+  $('bSound').onclick = () => $('bSound').classList.toggle('on', app.audio.toggle());
+  $('armed').onclick = () => app.selectWeapon(null);
+  app.on('weapon', () => $('armed').classList.toggle('show', !!state.weapon.type));
+  app.on('fired', () => app.selectWeapon(null));
+  app.on('opts', syncOpts);
+  app.on('running', syncPlay);
+  app.on('tap', b => { if (b.slot >= 0) slot = b.slot; openSheet('worlds'); });
+
+  app.on('freeze', info => {
+    $('alert').classList.remove('show');
+    sheet = 'freeze';
+    SHEETS.freeze = [info.title === 'WEAPON IMPACT' ? 'IMPACT!' : 'FROZEN', body => {
+      for (const [k, v] of info.rows) {
+        const d = el('div');
+        d.append(pixelText(k, 1, '#8fb4ff', screen.clientWidth - 24), pixelText(v, 1, '#fff', screen.clientWidth - 24));
+        d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '3px';
+        body.appendChild(d);
+      }
+      body.appendChild(opt('▶ SLOW-MO', false, () => { closeSheet(); app.resumeSlow(); }, 'go', 2));
+    }];
+    $('sheet').classList.add('show');
+    renderSheet();
+    app.fitView();
+  });
+
+  app.on('loaded', () => { syncPlay(); if (sheet === 'freeze') closeSheet(); });
+
+  app.on('ui', () => {
+    write($('hSpeed'), `${sim.peakSpeedKms.toFixed(1)} KM/S`);
+    const T = Math.round(sim.peakTemp);
+    write($('hTemp'), `${T.toLocaleString('en-US')} K`, 1, T > 5000 ? '#ff8a75' : T > 900 ? '#ffb45c' : '#fff');
+    const r = app.readouts();
+    write($('hMom'), r.total === 0 ? '~0 NET' : formatSci(r.total, 1), 1, '#7dffb0');
+    if (sheet === 'data') renderData();
+  });
+
+  new ResizeObserver(() => app.resize()).observe(screen);
+  syncOpts();
+  opts.freeze = false;
+  app.start('triple');
+  alertBox('NEW SIGHTING', 'LOCATION: ????\nTHREE EARTHS INBOUND', false, 3600);
+})();
+</script>
+</body>
+</html>

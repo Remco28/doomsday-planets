@@ -270,6 +270,20 @@
     /* Giants are fluid, so they never crack. Each one is a smooth textured ball whose outline
      * follows its particles, and two that sink into each other become a single bigger ball. */
     const SECT = 48, RINGS = 9;
+    const WAVES = Array.from({ length: 9 }, (_, m) => Array.from({ length: SECT }, (_, k) => [Math.cos(m * k * 2 * Math.PI / SECT), Math.sin(m * k * 2 * Math.PI / SECT)]));
+    let waves = null, wavesOf = null;
+    function smoothOutline(prof, rest, k) {
+      if (wavesOf !== prof) {
+        wavesOf = prof;
+        waves = WAVES.map((w, m) => {
+          let c = 0, s = 0;
+          for (let i = 0; i < SECT; i++) { const v = prof[i] / rest - 1; c += v * w[i][0]; s += v * w[i][1]; }
+          const n = m ? 2 / SECT : 1 / SECT, size = Math.hypot(c, s) * n, keep = size > 0 ? Math.max(0, size - (m < 4 ? 0.025 : 0.035)) / size : 0;
+          return [c * n * keep, s * n * keep];
+        });
+      }
+      return WAVES.reduce((sum, w, m) => sum + waves[m][0] * w[k][0] + waves[m][1] * w[k][1], 1);
+    }
     const fluidIn = new Uint8Array(Lab.sim.MAX);
     const fluidState = new WeakMap(), fused = new WeakMap();
     const isFluid = b => b.def.kind !== 'rocky' && !b.destroyed && !b.absorbed;
@@ -332,7 +346,8 @@
           }
           prof = p2; temp = t2;
         }
-        // At rest the ball is exactly round; only real distortion shows
+        // The particles sit in a rough hexagon, which is not the planet's shape. Describe the outline
+        // as a sum of smooth waves and keep only what stands clear of that: real stretching and dents.
         let st = fluidState.get(lead);
         if (!st || sim.time === 0) {
           const avg = prof.reduce((a, c) => a + c, 0) / SECT;
@@ -340,7 +355,7 @@
           fluidState.set(lead, st);
         }
         for (let k = 0; k < SECT; k++) {
-          const want = Math.max(0.6, Math.min(1.35, prof[k] / st.rest));
+          const want = Math.max(0.6, Math.min(1.35, smoothOutline(prof, st.rest, k)));
           st.prof[k] += (want - st.prof[k]) * (sim.time === 0 ? 1 : 0.25);
         }
         g.prof = st.prof; g.temp = temp; g.mean = mean;
@@ -354,8 +369,18 @@
       return groups;
     }
 
+    // Giants spin fast enough to bulge at the equator. Real flattening, seen at the angle of their tilt
+    const FLAT = { jupiter: 0.065, saturn: 0.098, uranus: 0.023, neptune: 0.017 }, flats = {};
+    function flatten(b) {
+      if (!flats[b.type]) {
+        const t = tiltMatrix(b.def), x = t[1], y = -t[4];            // where the pole points on screen
+        flats[b.type] = [(FLAT[b.type] || 0) * (x * x + y * y), Math.atan2(y, x)];
+      }
+      return flats[b.type];
+    }
+
     function fluidMesh(g) {
-      const angle = g.lead.angle;
+      const angle = g.lead.angle, [flat, pole] = flatten(g.lead);
       let v = 0, n = 0;
       const push = (x, y, u, w, temp) => { meshData.set([x, y, u, w, 0, 0, temp], v * 7); v++; };
       push(g.cx, g.cy, 0, 0, g.mean);
@@ -363,7 +388,7 @@
         const rr = r / RINGS * 1.05;
         for (let k = 0; k < SECT; k++) {
           const a = (k + 0.5) / SECT * 6.2831853 - Math.PI;
-          const reach = g.R * (1 + (g.prof[k] - 1) * Math.min(1, rr));
+          const reach = g.R * (1 + (g.prof[k] - 1) * Math.min(1, rr)) * (1 - flat * Math.cos(a - angle - pole) ** 2);
           push(g.cx + Math.cos(a) * rr * reach, g.cy + Math.sin(a) * rr * reach,
             Math.cos(a - angle) * rr, Math.sin(a - angle) * rr, g.mean + (g.temp[k] - g.mean) * Math.min(1, rr));
           meshData[(v - 1) * 7 + 4] = Math.cos(a) * rr; meshData[(v - 1) * 7 + 5] = Math.sin(a) * rr;

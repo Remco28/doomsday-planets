@@ -856,6 +856,12 @@
       });
     }
 
+    // A stray chip landing on a world is not a collision of worlds: both have to be mostly in one
+    // piece, and close enough for their main bodies to touch (tides can stretch them a little)
+    const whole = b => !b.absorbed && !b.destroyed && b.intact > 0.3;
+    const worldsMeet = (a, b) => whole(a) && whole(b) &&
+      Math.hypot(a.cx - b.cx, a.cy - b.cy) < (a.R + b.R) * 1.25;
+
     function onFirstContact(a, b) {
       const dx = b.cx - a.cx, dy = b.cy - a.cy, dvx = b.vx - a.vx, dvy = b.vy - a.vy;
       const d = Math.hypot(dx, dy) || 1, v = Math.hypot(dvx, dvy) || 1e-6;
@@ -879,8 +885,39 @@
       sim.events.push({ type: 'contact', info });
     }
 
-    let reported = new Set();
+    // The nearest surviving piece to a point
+    function nearest(x, y) {
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i]) continue;
+        const d = Math.hypot(s.px[i] - x, s.py[i] - y);
+        if (d < bd) { bd = d; best = i; }
+      }
+      return best < 0 ? null : { i: best, x: s.px[best], y: s.py[best], dist: bd, body: sim.bodies[s.body[best]] };
+    }
+
+    // A broken world's center can end up following a small chip. Look for its biggest clump
+    function recenter(b) {
+      const r2 = (b.R * 1.1) ** 2;
+      const around = (x, y) => {
+        let m = 0;
+        for (let i = b.start; i < b.end; i++) if (s.alive[i] && (s.px[i] - x) ** 2 + (s.py[i] - y) ** 2 <= r2) m += s.mass[i];
+        return m;
+      };
+      let best = -1, most = around(b.cx, b.cy) * 1.3;
+      for (let i = b.start; i < b.end; i++) {
+        if (!s.alive[i]) continue;
+        const m = around(s.px[i], s.py[i]);
+        if (m > most) { most = m; best = i; }
+      }
+      if (best < 0) return;
+      b.cx = s.px[best]; b.cy = s.py[best]; b.vx = s.vx[best]; b.vy = s.vy[best];
+      b.trail.length = 0;
+    }
+
+    let reported = new Set(), tracked = 0;
     function track(dt = 0) {
+      tracked++;
       const { px, py, vx, vy, mass, alive, core, temp, body: owner } = s;
       if (sim.time === 0) reported = new Set();
       for (const b of sim.bodies) {
@@ -891,6 +928,7 @@
           if (core[i]) { x += px[i]; y += py[i]; c++; }
         }
         if (count === 0) { b.intact = 0; b.M = 0; continue; }
+        if (dt > 0 && b.intact < 0.6 && !b.destroyed && (tracked + b.id) % 12 === 0) recenter(b);
         // Follow the main clump: start where it should be now, then settle onto nearby particles
         let gx = b.cx + b.vx * dt, gy = b.cy + b.vy * dt;
         if (dt === 0 && c > 0) { gx = x / c; gy = y / c; }
@@ -976,10 +1014,16 @@
       }
       for (const key of touched) {
         if (reported.has(key)) continue;
-        reported.add(key);
         const a = list[Math.floor(key / 64)], b = list[key % 64];
-        if (a && b) onFirstContact(a, b);
+        if (!a || !b) continue;
+        if (!worldsMeet(a, b)) {
+          if (!whole(a) || !whole(b)) sim.impacted = true;      // debris is landing, so count where it goes
+          continue;
+        }
+        reported.add(key);
+        onFirstContact(a, b);
       }
+      touched.clear();
     }
 
     /* Where did all the material end up? */
@@ -1020,23 +1064,25 @@
 
     function detonate(id) {
       const b = sim.bodies[id];
-      if (!b || b.destroyed || b.absorbed) return null;
+      if (!b || !whole(b)) return null;      // no core left to set off
       b.destroyed = true; b.atm = 0;
       const vesc = Math.sqrt(2 * Math.max(0.3, sim.settings.gravity) * b.M / b.R);
+      // Only what is still around the core feels it; pieces thrown clear earlier are out of reach
+      const near = [];
+      let tm = 0, mx = 0, my = 0;
       for (let i = b.start; i < b.end; i++) {
-        if (!s.alive[i]) continue;
+        if (!s.alive[i] || Math.hypot(s.px[i] - b.cx, s.py[i] - b.cy) > b.R * 1.6) continue;
+        near.push(i);
+        tm += s.mass[i]; mx -= s.mass[i] * s.vx[i]; my -= s.mass[i] * s.vy[i];
+      }
+      for (const i of near) {
         const dx = s.px[i] - b.cx, dy = s.py[i] - b.cy, r = Math.hypot(dx, dy) || 0.01;
         const f = vesc * 2.0 * (0.65 + 0.75 * r / b.R + Math.random() * 0.35);
         s.vx[i] += dx / r * f; s.vy[i] += dy / r * f;
         s.temp[i] = 9000 + Math.random() * 9000;
       }
-      let tm = 0, mx = 0, my = 0, ux = 0, uy = 0;
-      for (let i = b.start; i < b.end; i++) {
-        if (!s.alive[i]) continue;
-        tm += s.mass[i]; mx += s.mass[i] * s.vx[i]; my += s.mass[i] * s.vy[i];
-      }
-      ux = mx / tm - b.vx; uy = my / tm - b.vy;
-      for (let i = b.start; i < b.end; i++) if (s.alive[i]) { s.vx[i] -= ux; s.vy[i] -= uy; }
+      for (const i of near) { mx += s.mass[i] * s.vx[i]; my += s.mass[i] * s.vy[i]; }
+      for (const i of near) { s.vx[i] -= mx / tm; s.vy[i] -= my / tm; }
       b.broken.fill(1);
       sim.heat += b.def.bindingJ * Math.pow(b.massScale, 5 / 3) / U.E0_J;
       sim.peakTemp = Math.max(sim.peakTemp, 18000);
@@ -1067,7 +1113,7 @@
       b.vx = vx; b.vy = vy;
     }
 
-    Object.assign(sim, { load, step, fate, detonate, fire, spawn, aim, refresh, strike, addHole, momentum });
+    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, spawn, aim, refresh, strike, addHole, momentum });
     return sim;
   }
 

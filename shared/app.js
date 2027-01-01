@@ -187,10 +187,13 @@
     function bodyAt(wx, wy) {
       let best = null, bd = Infinity;
       for (const b of sim.bodies) {
-        if (b.absorbed) continue;
+        if (!sim.whole(b)) continue;
         const d = Math.hypot(wx - b.cx, wy - b.cy) - b.R;
         if (d < bd) { bd = d; best = b; }
       }
+      // a broken world has no middle to aim at: take the piece of rubble nearest the tap
+      const bit = !best || bd > best.R ? sim.nearest(wx, wy) : null;
+      if (bit && bit.dist < bd && !sim.whole(bit.body)) return { body: bit.body, gap: bit.dist, piece: bit };
       return best ? { body: best, gap: bd } : null;
     }
 
@@ -198,7 +201,7 @@
     function fireAt(wx, wy, type = state.weapon.type) {
       const hit = bodyAt(wx, wy);
       if (!hit || !type) return false;
-      const b = hit.body;
+      const b = hit.body, piece = hit.piece ? hit.piece.i : -1;
       let ox = wx - b.cx, oy = wy - b.cy;
       let d = Math.hypot(ox, oy);
       // aim from the side you tapped; a dead-centre tap comes from the sunlit side
@@ -206,6 +209,7 @@
       if (d < b.R * 0.15) { dx = 0.78; dy = 0.62; }
       else { dx = -ox / d; dy = -oy / d; }
       if (d > b.R * 0.95) { ox *= b.R * 0.95 / d; oy *= b.R * 0.95 / d; }
+      if (hit.piece) { ox = hit.piece.x - b.cx; oy = hit.piece.y - b.cy; dx = 0.78; dy = 0.62; }
       const span = Math.max(renderer.width, renderer.height) / cam.zoom * 0.55 + b.R;
       if (type === 'blackhole') {
         const M = Math.pow(10, state.weapon.power.blackhole);
@@ -219,7 +223,7 @@
         const ratio = Math.pow(10, state.weapon.power[type]);
         const len = Math.min(span, b.R * 4 + 5);
         const size = b.R * (type === 'impactor' ? 0.015 + 0.16 * Math.pow(Math.min(1, ratio), 0.33) : 0.05);
-        fx.shots.push({ kind: type, body: b.id, ox, oy, dx, dy, len, size, energyJ: ratio * bindingOf(b), t: 0, dur: 0.75,
+        fx.shots.push({ kind: type, body: b.id, piece, ox, oy, dx, dy, len, size, energyJ: ratio * bindingOf(b), t: 0, dur: 0.75,
           sx: b.cx + ox - dx * len, sy: b.cy + oy - dy * len, tx: b.cx + ox, ty: b.cy + oy });
         audio.play(type === 'antimatter' ? 'antimatter-launch' : 'impactor-launch', { gain: 0.8 });
       }
@@ -232,6 +236,11 @@
         const sh = fx.shots[i], b = sim.bodies[sh.body];
         sh.t += dtReal;
         sh.tx = b.cx + sh.ox; sh.ty = b.cy + sh.oy;
+        if (sh.piece >= 0 && sim.s.alive[sh.piece]) { sh.tx = sim.s.px[sh.piece]; sh.ty = sim.s.py[sh.piece]; }
+        else {          // if the target has come apart, hit what is really there and not empty space
+          const bit = sim.nearest(sh.tx, sh.ty);
+          if (bit && bit.dist > b.R * 0.4) { sh.tx = bit.x; sh.ty = bit.y; }
+        }
         if (sh.t < sh.dur) continue;
         fx.shots.splice(i, 1);
         const r = sim.strike({ bodyId: sh.body, x: sh.tx, y: sh.ty, dx: sh.dx, dy: sh.dy, energyJ: sh.energyJ, speed: WEAPONS[sh.kind].speed });
@@ -240,7 +249,7 @@
     }
 
     function strikeFx(sh, r) {
-      const b = r.body, k = Math.max(0.04, Math.min(1.4, Math.pow(r.ratio, 0.25)));
+      const b = r.body, rubble = sh.piece >= 0, k = Math.max(0.04, Math.min(1.4, Math.pow(r.ratio, 0.25))) * (rubble ? 0.35 : 1);
       const anti = sh.kind === 'antimatter';
       const color = anti ? [0.85, 0.7, 1.6] : [1.6, 0.75, 0.3];
       fx.light(sh.tx, sh.ty, b.R * (0.4 + k), 0.6 + 2.2 * k, color);
@@ -263,7 +272,7 @@
       else audio.play(k > 0.55 ? HUGE : k > 0.2 ? 'rock-mid-1' : SMALL, { gain: 0.5 + 0.5 * k, pan });
       if (k > 0.3) audio.play('crack-1', { delay: 0.12, gain: 0.6, pan });
       if (k > 0.45) audio.play('rubble', { delay: 1.1, gain: 0.5 });
-      const word = r.ratio >= 0.9 ? `${b.name.toUpperCase()} IS TORN APART` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
+      const word = rubble ? `DIRECT HIT ON DEBRIS FROM ${b.name.toUpperCase()}` : r.ratio >= 0.9 ? `${b.name.toUpperCase()} IS TORN APART` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
       emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
       if (opts.cinema && k > 0.3) { state.cine = state.cineDur = 2.2; state.cineFocus = { x: sh.tx, y: sh.ty }; }
       if (opts.freeze && k > 0.15) freeze({ title: 'WEAPON IMPACT', rows: [['Energy', `${formatSci(r.energyJ)} J`], ['Target binding energy', `${formatSci(r.binding)} J`], ['Ratio', `${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}×`]] });
@@ -430,7 +439,7 @@
         } else if (e.type === 'detonate') {
           const b = e.body;
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
-          fx.burst({ x: e.x, y: e.y, ax: 1, ay: 0, round: true, reach: reachWorld() * 0.9, hold: 1, life: 2.6, delay: beat(), main: true });
+          fx.burst({ x: e.x, y: e.y, ax: 1, ay: 0, round: true, reach: reachWorld() * (0.3 + 0.6 * Math.min(1, b.intact)), hold: 1, life: 2.6, delay: beat(), main: true });
           for (let i = 0; i < 300; i++) {
             const a = rand(0, 6.283), v = rand(0.5, 4.5) * Math.sqrt(b.M / b.R);
             fx.spark(e.x, e.y, b.vx + Math.cos(a) * v, b.vy + Math.sin(a) * v, rand(4000, 14000), rand(0.5, 2.5), 1.6);
@@ -501,7 +510,9 @@
 
     function onContact(info) {
       const { a, b } = info;
-      const x = (a.cx * b.R + b.cx * a.R) / (a.R + b.R), y = (a.cy * b.R + b.cy * a.R) / (a.R + b.R);
+      let x = (a.cx * b.R + b.cx * a.R) / (a.R + b.R), y = (a.cy * b.R + b.cy * a.R) / (a.R + b.R);
+      const bit = sim.nearest(x, y);
+      if (bit && bit.dist > Math.min(a.R, b.R) * 0.4) { x = bit.x; y = bit.y; }
       const spread = Math.max(1, sim.scale);
       fx.light(x, y, 2 * Math.sqrt(spread), 1.5, [1.5, 0.9, 0.48], 1.1);
       if (!fx.bursts.some(q => q.age < 0.6)) {
@@ -602,7 +613,7 @@
       emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${sim.bodies[1] ? sim.bodies[1].name : 'a world'} is rammed into the nexus.`, tone: 'bad' });
     }
     function bomb(id) {
-      if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', sub: '', tone: 'info' });
+      if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', sub: 'It is in pieces, so there is no core left to detonate.', tone: 'info' });
       else setRunning(true);
     }
 

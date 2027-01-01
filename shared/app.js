@@ -8,64 +8,11 @@
   const MOM = U.M_EARTH_KG * U.V0_KMS * 1000;   // sim momentum unit in kg·m/s
   const rand = (a, b) => a + Math.random() * (b - a);
 
-  /* ---------------- sound (synthesised, no files) ---------------- */
-  function createAudio() {
-    return {
-      enabled: false, ctx: null, drone: null,
-      toggle() {
-        this.enabled = !this.enabled;
-        if (this.enabled && !this.ctx) {
-          const AC = root.AudioContext || root.webkitAudioContext;
-          if (!AC) return (this.enabled = false);
-          this.ctx = new AC();
-          const osc = this.ctx.createOscillator(), filt = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
-          osc.type = 'sawtooth'; osc.frequency.value = 38;
-          filt.type = 'lowpass'; filt.frequency.value = 90; gain.gain.value = 0;
-          osc.connect(filt); filt.connect(gain); gain.connect(this.ctx.destination); osc.start();
-          this.drone = { osc, filt, gain };
-        }
-        if (this.ctx) {
-          if (this.enabled) this.ctx.resume();
-          else this.drone.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-        }
-        return this.enabled;
-      },
-      tension(x, running) {
-        if (!this.enabled || !this.drone) return;
-        const t = this.ctx.currentTime;
-        this.drone.osc.frequency.setTargetAtTime(36 + x * 44, t, 0.12);
-        this.drone.filt.frequency.setTargetAtTime(75 + x * 280, t, 0.12);
-        this.drone.gain.gain.setTargetAtTime(running ? x * 0.07 : 0, t, 0.15);
-      },
-      tone(type, from, to, dur, vol) {
-        if (!this.enabled || !this.ctx) return;
-        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
-        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.05);
-      },
-      boom(mag = 1) {
-        if (!this.enabled || !this.ctx) return;
-        mag = Math.min(1.5, Math.max(0.25, mag));
-        this.tone('sine', 110 * mag, 22, 1.2, 0.28 * mag);
-        const t = this.ctx.currentTime, len = Math.floor(this.ctx.sampleRate * 0.9);
-        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
-        const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-        src.buffer = buf; f.type = 'lowpass';
-        f.frequency.setValueAtTime(900 * mag, t); f.frequency.exponentialRampToValueAtTime(120, t + 0.85);
-        g.gain.setValueAtTime(0.2 * mag, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-        src.connect(f); f.connect(g); g.connect(this.ctx.destination); src.start(t);
-      }
-    };
-  }
-
   /* ---------------- visual effects ---------------- */
   function createFx() {
     const fx = {
-      sparks: [], puffs: [], waves: [], lights: [], shots: [], rings: [], beams: null,
-      reset() { this.sparks = []; this.puffs = []; this.waves = []; this.lights = []; this.shots = []; this.rings = []; this.beams = null; },
+      sparks: [], puffs: [], waves: [], lights: [], shots: [], rings: [], bursts: [], beams: null,
+      reset() { this.sparks = []; this.bursts = []; this.puffs = []; this.waves = []; this.lights = []; this.shots = []; this.rings = []; this.beams = null; },
       spark(x, y, vx, vy, temp, life, width = 1) {
         if (this.sparks.length < 900) this.sparks.push({ x, y, vx, vy, temp, life: 1, decay: 1 / life, width });
       },
@@ -75,6 +22,15 @@
       wave(x, y, vr, alpha, color, warp = 1, r = 0.15) {
         this.waves.push({ x, y, r, vr, alpha, color, warp });
         if (this.waves.length > 16) this.waves.shift();
+      },
+      // the jagged blast shape (only the ink renderer draws it). Starts after `delay` seconds.
+      burst(b) {
+        this.bursts.push({ width: 0.7, round: false, cold: false, hold: 1.0, life: 2.3, seed: Math.floor(rand(1, 50)), ...b, age: -(b.delay || 0) });
+        if (this.bursts.length > 3) this.bursts.shift();
+      },
+      updateBursts(dt) {
+        for (const b of this.bursts) b.age += dt;
+        this.bursts = this.bursts.filter(b => b.age < b.life);
       },
       light(x, y, r, i, color, decay = 1.3) {
         this.lights.push({ x, y, r, i, color, decay });
@@ -157,10 +113,11 @@
   /* ---------------- app ---------------- */
   function create(options) {
     const { canvas, overlay } = options;
-    const renderer = Lab.render.create(canvas, overlay, options.render || {});
+    const ink = !!options.ink;
+    const renderer = (ink ? Lab.ink : Lab.render).create(canvas, overlay, options.render || {});
     if (!renderer) return null;
     const sim = Lab.sim.create({ detail: options.detail || 1 });
-    const fx = createFx(), audio = createAudio();
+    const fx = createFx(), audio = Lab.audio.create();
     const listeners = {};
     const on = (name, fn) => (listeners[name] = listeners[name] || []).push(fn);
     const emit = (name, data) => (listeners[name] || []).forEach(fn => fn(data));
@@ -177,6 +134,13 @@
       aims: [null, null, null], rotate: 0
     };
 
+    // colors for the arrows, labels and rings drawn over the picture
+    const skin = Object.assign({
+      arrow: b => b.accent, outline: null, arrowWidth: 3, value: '#fff', name: b => b.accent, nameSize: 12, valueSize: 11,
+      roche: 'rgba(160,180,215,0.22)', rocheHot: 'rgba(255,90,120,0.4)', rocheWidth: 1.2,
+      handle: 'rgba(255,255,255,0.8)', aim: '#ff5c7a', aimText: '#ff9db0', hole: '#f0abfc', sling: '#a78bfa', slingFill: 'rgba(167,139,250,0.22)'
+    }, options.skin);
+
     const cam = { x: 0, y: 0, zoom: 40, tz: 40, auto: true, follow: 'com' };
     const state = {
       running: false, timeScale: 1, time: 0,
@@ -184,7 +148,7 @@
       cine: 0, cineDur: 2.8, cineFocus: null, cineBoost: 0, slowHold: 0, letterbox: 0,
       spawnType: 'earth', slingMode: false,
       weapon: { type: null, power: { impactor: -2, antimatter: 0, blackhole: 1 } },
-      forecast: null, lostSeen: new Set(), lastBoom: 0, lastWave: 0
+      forecast: null, lostSeen: new Set(), steam: 0, lastBoom: 0, lastWave: 0
     };
 
     /* ----- weapons -----
@@ -261,14 +225,14 @@
         const sx = b.cx + ox - dx * dist, sy = b.cy + oy - dy * dist;
         sim.addHole(sx, sy, b.vx + dx * speed, b.vy + dy * speed, M);
         emit('banner', { title: 'ROGUE BLACK HOLE', sub: `${weaponReadout('blackhole').title} inbound at 30 km/s`, tone: 'warn' });
-        audio.tone('sine', 55, 30, 2.5, 0.25);
+        audio.play('hole-arrive');
       } else {
         const ratio = Math.pow(10, state.weapon.power[type]);
         const len = Math.min(span, b.R * 4 + 5);
         const size = b.R * (type === 'impactor' ? 0.015 + 0.16 * Math.pow(Math.min(1, ratio), 0.33) : 0.05);
         fx.shots.push({ kind: type, body: b.id, ox, oy, dx, dy, len, size, energyJ: ratio * bindingOf(b), t: 0, dur: 0.75,
           sx: b.cx + ox - dx * len, sy: b.cy + oy - dy * len, tx: b.cx + ox, ty: b.cy + oy });
-        audio.tone('sawtooth', 700, 140, 0.7, 0.07);
+        audio.play(type === 'antimatter' ? 'antimatter-launch' : 'impactor-launch', { gain: 0.8 });
       }
       setRunning(true);
       return true;
@@ -293,6 +257,7 @@
       fx.light(sh.tx, sh.ty, b.R * (0.4 + k), 0.6 + 2.2 * k, color);
       fx.wave(sh.tx, sh.ty, b.R * (0.6 + 2.4 * k), 0.35 + 0.6 * k, color, k);
       if (r.ratio > 0.3) fx.wave(sh.tx, sh.ty, b.R * 2.2, 0.8, [0.7, 0.85, 1.4], 1.2);
+      if (k > 0.1) fx.burst({ x: sh.tx, y: sh.ty, ax: -sh.dx, ay: -sh.dy, round: true, cold: anti, reach: b.R * (0.5 + 4.2 * k), hold: 0.35 + 0.5 * k, life: 0.8 + 1.3 * k });
       const n = Math.round(14 + 240 * Math.min(1, k));
       const base = Math.atan2(-sh.dy, -sh.dx);
       for (let i = 0; i < n; i++) {
@@ -306,7 +271,11 @@
       state.trauma = Math.min(1, state.trauma + 0.15 + 0.7 * k);
       state.flash = Math.max(state.flash, Math.min(0.5, 0.42 * k * k + 0.04));
       state.flashColor = anti ? [0.9, 0.86, 1] : [1, 0.9, 0.78];
-      audio.boom(0.35 + k);
+      const pan = panOf(sh.tx);
+      if (anti) audio.play('antimatter-hit', { gain: 0.45 + 0.6 * k, pan });
+      else audio.play(k > 0.55 ? HUGE : k > 0.2 ? 'rock-mid-1' : SMALL, { gain: 0.5 + 0.5 * k, pan });
+      if (k > 0.3) audio.play('crack-1', { delay: 0.12, gain: 0.6, pan });
+      if (k > 0.45) audio.play('rubble', { delay: 1.1, gain: 0.5 });
       const word = r.ratio >= 0.9 ? `${b.name.toUpperCase()} IS TORN APART` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
       emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
       if (opts.cinema && k > 0.3) { state.cine = state.cineDur = 2.2; state.cineFocus = { x: sh.tx, y: sh.ty }; }
@@ -379,7 +348,7 @@
       const limit = 22 * Math.max(1, sim.scale);
       for (const b of live) {
         if (!instant && Math.hypot(b.cx - cx, b.cy - cy) > limit) continue;   // don't chase escapees forever
-        const pad = b.R * (b.def.ringSystem ? 2.4 : 1.5) + 0.5;
+        const pad = b.R * (b.def.ringSystem ? 2.4 : ink ? 1.25 : 1.5) + (ink ? 0.3 : 0.5);
         minX = Math.min(minX, b.cx - pad); maxX = Math.max(maxX, b.cx + pad);
         minY = Math.min(minY, b.cy - pad); maxY = Math.max(maxY, b.cy + pad);
       }
@@ -400,6 +369,7 @@
       fx.reset();
       seedRings();
       state.trauma = state.flash = state.cine = state.slowHold = state.glitch = 0;
+      state.pendingFreeze = null;
       state.lostSeen = new Set();
       state.crimson = 0.04;
       cam.auto = true; cam.follow = 'com';
@@ -435,9 +405,12 @@
     function freeze(info) {
       setRunning(false);
       state.flash *= 0.3;
-      emit('freeze', info);
+      audio.play('freeze', { fixed: true, delay: ink ? 0.45 : 0.1, gain: 0.8 });
+      if (ink) state.pendingFreeze = { info, wait: 0.6 };      // let the blast be drawn first
+      else emit('freeze', info);
     }
     function resumeSlow() {
+      audio.play('resume', { fixed: true, gain: 0.8 });
       state.slowHold = 5;
       state.cine = opts.cinema ? 5 : 0; state.cineDur = 5;
       setRunning(true);
@@ -452,6 +425,7 @@
         else if (e.type === 'absorb') onAbsorb(e);
         else if (e.type === 'vapor') {
           const ice = e.mat === 3;
+          if (++state.steam > 25) { state.steam = 0; audio.play('steam', { gain: ice ? 0.5 : 0.28, pan: panOf(e.x), every: 2.5 }); }
           if (Math.random() < (ice ? 0.9 : 0.3)) {
             fx.puff(e.x, e.y, e.vx, e.vy, Math.max(0.1, e.r * 2), ice ? [0.45, 0.85, 1.1] : [0.9, 0.42, 0.24], ice ? 0.3 : 0.18, rand(0.8, 2));
           }
@@ -459,21 +433,26 @@
           if (Math.random() < 0.25) fx.spark(e.x, e.y, (e.hole.y - e.y) * 6 + e.hole.vx, (e.x - e.hole.x) * 6 + e.hole.vy, 9000, 0.35);
         } else if (e.type === 'swallowed') {
           state.lostSeen.add(e.body.id);
+          audio.play('swallow', { gain: 0.9, pan: panOf(e.body.cx) });
           emit('banner', { title: `${e.into.name.toUpperCase()} SWALLOWED ${e.body.name.toUpperCase()}`, sub: 'No surface, no crater: just a dark scar and a little extra weight.', tone: 'bad' });
           emit('lost', { body: e.body, how: 'swallowed' });
         } else if (e.type === 'roche') {
+          audio.play('groan', { gain: 0.75, every: 4 });
           emit('banner', { title: 'ROCHE LIMIT BREACHED', sub: 'Tides now pull harder than self-gravity: the smaller world starts coming apart.', tone: 'warn' });
         } else if (e.type === 'detonate') {
           const b = e.body;
           fx.wave(e.x, e.y, b.R * 6, 1, [1.6, 0.5, 0.6], 1.4);
           fx.wave(e.x, e.y, b.R * 3.6, 0.95, [1.2, 1.4, 1.8], 1);
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
+          fx.burst({ x: e.x, y: e.y, ax: 1, ay: 0, round: true, reach: reachWorld() * 0.9, hold: 1, life: 2.6, delay: beat(), main: true });
           for (let i = 0; i < 300; i++) {
             const a = rand(0, 6.283), v = rand(0.5, 4.5) * Math.sqrt(b.M / b.R);
             fx.spark(e.x, e.y, b.vx + Math.cos(a) * v, b.vy + Math.sin(a) * v, rand(4000, 14000), rand(0.5, 2.5), 1.6);
           }
           state.trauma = 1; state.flash = 0.55; state.flashColor = [1, 0.9, 0.95];
-          audio.boom(1.5);
+          audio.hush(beat());
+          audio.play('antimatter-hit', { delay: beat(), gain: 1.1 });
+          audio.play(HUGE, { delay: beat() + 0.05 });
           emit('banner', { title: `ANTIMATTER CORE DETONATED: ${b.name.toUpperCase()}`, sub: 'Earth-1127 protocol.', tone: 'bad' });
         }
       }
@@ -507,9 +486,34 @@
         state.lastWave = state.time;
         fx.wave(e.x, e.y, (2 + e.speed * 1.4) * spread, Math.min(0.7, 0.2 + e.speed * 0.2), gas ? [1, 0.85, 0.65] : [1.3, 0.75, 0.4], 0.6);
       }
-      if (e.speed > 0.9 && state.time - state.lastBoom > 0.5 && Math.random() < 0.5) {
+      // follow-up knocks, chosen by what is hitting what
+      if (e.speed > 0.7 && state.time - state.lastBoom > 0.28 && Math.random() < 0.5) {
         state.lastBoom = state.time;
-        audio.boom(Math.min(1.1, e.speed * 0.4));
+        const hard = e.speed > 1.7;
+        const clip = gas ? 'gas-mid-1' : ice ? 'ice-mid-1' : hard ? 'rock-mid-1' : SMALL.concat('crack-2');
+        audio.play(clip, { gain: Math.min(0.75, 0.16 + 0.26 * e.speed), pan: panOf(e.x), muffle: 1200 + 5000 * Math.min(1, e.speed / 2) });
+      }
+    }
+
+    // the whole picture, in world units; and the beat of stillness before a big blast
+    const reachWorld = () => Math.hypot(renderer.width, renderer.height) / cam.zoom * 0.60;
+    const beat = () => (ink ? 0.17 : 0);
+
+    const HUGE = ['rock-huge-1', 'rock-huge-2'], SMALL = ['rock-small-1', 'rock-small-2'];
+    const panOf = x => ((x - cam.x) * cam.zoom) / (renderer.width / 2) * 0.7;
+
+    // silence for the beat, then the blow
+    function soundContact(info, big, small, kinds, pan) {
+      const wait = beat(), size = Math.log10(info.energyJ);      // two Earths: about 32, a small moon: about 29
+      const gain = Math.max(0.55, Math.min(1.1, 0.55 + (size - 28.5) * 0.14));
+      audio.hush(wait);
+      if (big.def.kind !== 'rocky' && small.M < 0.1 * big.M) return audio.play('gas-mid-1', { delay: wait, gain, pan });
+      if (kinds.includes('gas')) audio.play('gas-huge-1', { delay: wait, gain: 1.1, pan });
+      if (kinds.includes('ice')) audio.play('ice-huge-1', { delay: wait, gain, pan });
+      if (kinds.includes('rocky')) {
+        audio.play(size > 31 ? HUGE : size > 29 ? 'rock-mid-1' : SMALL, { delay: wait, gain: kinds[0] === kinds[1] ? gain : gain * 0.6, pan });
+        audio.play('crack-1', { delay: wait + 0.35, gain: 0.55, pan: pan - 0.2 });
+        audio.play('rubble', { delay: wait + 1.6, gain: 0.5, pan: pan + 0.2 });
       }
     }
 
@@ -519,12 +523,19 @@
       const spread = Math.max(1, sim.scale);
       fx.wave(x, y, 5 * Math.sqrt(spread) + info.vKms * 0.12, 0.95, [1.5, 1.25, 1.0], 1.3);
       fx.light(x, y, 2 * Math.sqrt(spread), 1.5, [1.5, 0.9, 0.48], 1.1);
+      if (!fx.bursts.some(q => q.age < 0.6)) {
+        // the blast fans out sideways from the line joining the two worlds
+        const ux = b.cx - a.cx, uy = b.cy - a.cy, ul = Math.hypot(ux, uy) || 1;
+        const force = Math.min(1, 0.45 + 0.13 * Math.log10(1 + info.energyJ / 1e29)) * (Math.min(a.R, b.R) < 0.16 * Math.max(a.R, b.R) ? 0.45 : 1);
+        fx.burst({ x, y, ax: -uy / ul, ay: ux / ul, width: 0.5 + 0.35 * force, reach: reachWorld() * force,
+          cold: a.def.kind === 'ice' && b.def.kind === 'ice', hold: 0.9, life: 2.5, delay: beat(), main: true });
+      }
       state.trauma = Math.min(1, state.trauma + 0.55);
       state.flash = Math.max(state.flash, Math.min(0.24, 0.07 + info.vKms * 0.004));
       state.flashColor = [1, 0.94, 0.86];
-      audio.boom(Math.min(1.5, 0.5 + info.vKms * 0.04));
       const kinds = [a.def.kind, b.def.kind];
       const big = a.M >= b.M ? a : b, small = big === a ? b : a;
+      soundContact(info, big, small, kinds, panOf(x));
       let title, sub;
       if (big.def.kind !== 'rocky' && small.M < 0.1 * big.M) {
         title = `${small.name.toUpperCase()} PLUNGES INTO ${big.name.toUpperCase()}`;
@@ -591,6 +602,7 @@
         const eaten = b.M < b.startM * 0.3;
         if (b.destroyed || eaten || (sim.time > 0 && b.intact < 0.22)) {
           state.lostSeen.add(b.id);
+          audio.play('shatter', { gain: 0.9, pan: panOf(b.cx), every: 0.8 });
           emit('lost', { body: b, how: eaten ? 'eaten' : 'destroyed' });
         }
       }
@@ -598,14 +610,14 @@
 
     /* ----- interventions ----- */
     function cannons() {
-      sim.fire(false); audio.tone('triangle', 280, 520, 0.45, 0.11); setRunning(true);
+      sim.fire(false); audio.play('cannons', { gain: 0.8 }); setRunning(true);
       emit('banner', {
         title: sim.plasma.power < 0.3 ? 'REALISTIC FUSION BEAMS' : 'PLASMA CANNONS FIRING',
         sub: sim.plasma.power < 0.3 ? 'Planetary inertia is enormous: barely a nudge.' : 'Same thrust on every world, so F = ma: heavy planets barely budge.', tone: 'info'
       });
     }
     function doom() {
-      sim.fire(true); audio.tone('sawtooth', 160, 95, 0.45, 0.11); setRunning(true);
+      sim.fire(true); audio.play('sabotage', { gain: 0.8 }); setRunning(true);
       emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${sim.bodies[1] ? sim.bodies[1].name : 'a world'} is rammed into the nexus.`, tone: 'bad' });
     }
     function bomb(id) {
@@ -667,6 +679,18 @@
       cam.zoom *= Math.pow(goal / cam.zoom, Math.min(1, k * 0.9));
     }
 
+    // the low beds: dread on approach, lava after impact, the pull of a black hole
+    function soundscape(slow) {
+      const on = state.running ? 1 : 0;
+      audio.speed(slow * Math.min(1, state.timeScale));
+      const near = sim.impacted ? 0.12 : Math.max(0, Math.min(1, (4.2 - sim.rocheRatio) / 3));
+      audio.bed('approach-loop', on * near * 0.9);
+      let melt = 0;
+      if (sim.impacted) for (const b of sim.bodies) if (!b.absorbed && b.def.kind === 'rocky') melt = Math.max(melt, Math.min(1, (b.avgTemp - 900) / 4000));
+      audio.bed('magma-loop', on * melt * 0.55);
+      audio.bed('hole-loop', on * (sim.holes.length ? 0.7 : 0));
+    }
+
     let last = null, uiTick = 0;
     function frame(now) {
       const dtReal = last === null ? 0.016 : Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -677,9 +701,16 @@
 
     function tick(dtReal) {
       state.time += dtReal;
-      let advanced = 0;
-      if (state.running) {
-        let slow = 1;
+      let advanced = 0, slow = 1;
+      // just before a big blast is drawn, everything holds still
+      const waiting = fx.bursts.find(b => b.main && b.age < 0);
+      const settled = !fx.bursts.some(b => b.age < 0.32);
+      fx.updateBursts(!settled ? Math.min(dtReal, 0.034) : state.running ? dtReal * (state.cine > 0 ? 0.6 : 1) : 0);
+      if (state.pendingFreeze && (state.pendingFreeze.wait -= dtReal) <= 0) {
+        emit('freeze', state.pendingFreeze.info);
+        state.pendingFreeze = null;
+      }
+      if (state.running && !waiting) {
         if (state.cine > 0) {
           const p = 1 - state.cine / state.cineDur;
           if (opts.slowmo) slow = 0.16 + 0.84 * Math.pow(p, 2.2);
@@ -713,13 +744,14 @@
       const crim = sim.impacted ? 0.5 : (sim.rocheBreached ? 0.36 : (sim.rocheRatio < 1.8 ? 0.2 : 0.04));
       state.crimson += (crim - state.crimson) * Math.min(1, dtReal * 1.2);
       state.letterbox += ((state.cine > 0.25 && opts.cinema && options.letterbox !== false ? 1 : 0) - state.letterbox) * Math.min(1, dtReal * 7);
-      audio.tension(Math.max(0, Math.min(1, (4 - sim.rocheRatio) / 3)), state.running);
+      soundscape(slow);
 
       const shake = opts.shake ? state.trauma * state.trauma * 16 : 0;
       const view = {
         cam, opts, fx, holes: sim.holes, time: state.time, lights: fx.lights,
         shakeX: shake * (Math.sin(state.time * 71) + Math.sin(state.time * 113)) * 0.5,
         shakeY: shake * (Math.sin(state.time * 89 + 2) + Math.sin(state.time * 137)) * 0.5,
+        reverse: !!waiting && waiting.age > -0.05 && !reduceMotion,
         crimson: state.crimson, flash: state.flash, flashColor: state.flashColor, glitch: state.glitch
       };
       renderer.draw(sim, view);
@@ -758,7 +790,7 @@
 
       if (opts.roche) {
         ctx.setLineDash([5, 7]);
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = skin.rocheWidth;
         for (const b of live) {
           let d = 0;
           for (const o of live) {
@@ -768,7 +800,7 @@
           }
           if (!d) continue;
           const p = toScreen(b.cx, b.cy);
-          ctx.strokeStyle = sim.rocheBreached ? 'rgba(255,90,120,0.4)' : 'rgba(160,180,215,0.22)';
+          ctx.strokeStyle = sim.rocheBreached ? skin.rocheHot : skin.roche;
           ctx.beginPath(); ctx.arc(p.x, p.y, d * cam.zoom, 0, Math.PI * 2); ctx.stroke();
         }
         ctx.setLineDash([]);
@@ -776,59 +808,66 @@
 
       for (const b of live) {
         const p = toScreen(b.cx, b.cy), rPx = b.R * cam.zoom;
+        if (ink && b.intact < 0.55) continue;            // no labels on wreckage
         if (showArrows() && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
           const t = arrowTip(b);
           const setup = !state.running;
-          ctx.strokeStyle = ctx.fillStyle = b.accent;
-          ctx.globalAlpha = setup ? 1 : 0.6;
-          ctx.lineWidth = setup ? 3 : 1.8;
-          ctx.beginPath();
-          ctx.moveTo(p.x + Math.cos(t.ang) * Math.min(rPx, t.start - 10), p.y + Math.sin(t.ang) * Math.min(rPx, t.start - 10));
-          ctx.lineTo(t.x, t.y); ctx.stroke();
-          const h = setup ? 12 : 8;
-          ctx.beginPath();
-          ctx.moveTo(t.x + Math.cos(t.ang) * h * 0.6, t.y + Math.sin(t.ang) * h * 0.6);
-          ctx.lineTo(t.x - Math.cos(t.ang - 0.5) * h, t.y - Math.sin(t.ang - 0.5) * h);
-          ctx.lineTo(t.x - Math.cos(t.ang + 0.5) * h, t.y - Math.sin(t.ang + 0.5) * h);
-          ctx.closePath(); ctx.fill();
+          const h = setup ? 12 : 8, x0 = p.x + Math.cos(t.ang) * Math.min(rPx, t.start - 10), y0 = p.y + Math.sin(t.ang) * Math.min(rPx, t.start - 10);
+          const arrow = (color, grow) => {
+            ctx.strokeStyle = ctx.fillStyle = color;
+            ctx.lineJoin = 'miter';
+            ctx.lineWidth = (setup ? skin.arrowWidth : skin.arrowWidth * 0.6) + grow;
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(t.x - Math.cos(t.ang) * h * 0.5, t.y - Math.sin(t.ang) * h * 0.5); ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(t.x + Math.cos(t.ang) * h * 0.6, t.y + Math.sin(t.ang) * h * 0.6);
+            ctx.lineTo(t.x - Math.cos(t.ang - 0.5) * h, t.y - Math.sin(t.ang - 0.5) * h);
+            ctx.lineTo(t.x - Math.cos(t.ang + 0.5) * h, t.y - Math.sin(t.ang + 0.5) * h);
+            ctx.closePath(); ctx.fill();
+            if (grow) { ctx.lineWidth = grow; ctx.stroke(); }
+          };
+          ctx.globalAlpha = setup || skin.outline ? 1 : 0.6;
+          if (skin.outline) arrow(skin.outline, 4);
+          arrow(skin.arrow(b), 0);
           if (setup) {
             ctx.beginPath(); ctx.arc(t.x, t.y, options.touch ? 17 : 11, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
-            if (!options.touch || (drag.mode === 'aim' && drag.body === b)) text(ctx, `${t.speed.toFixed(1)} km/s`, t.x, t.y + (options.touch ? -30 : 22), '#fff', 11);
+            ctx.strokeStyle = skin.handle; ctx.lineWidth = 1.5; ctx.stroke();
+            const tag = `${t.speed.toFixed(1)} km/s`;
+            if (ink) { if (!sim.impacted) text(ctx, tag, t.x + Math.cos(t.ang) * 56, t.y + Math.sin(t.ang) * 30, skin.value, skin.valueSize); }
+            else if (!options.touch || (drag.mode === 'aim' && drag.body === b)) text(ctx, tag, t.x, t.y + (options.touch ? -30 : 26), skin.value, skin.valueSize);
           }
           ctx.globalAlpha = 1;
         }
         if (opts.labels) {
           const y = p.y - Math.min(rPx, H * 0.42) - 13;
-          text(ctx, b.name, p.x, y, b.accent, 12);
+          text(ctx, b.name, p.x, y, skin.name(b), skin.nameSize);
         }
       }
 
       if (opts.labels) for (const q of sim.holes) {
         const p = toScreen(q.x, q.y);
-        text(ctx, 'black hole', p.x, p.y - Math.max(q.rc * cam.zoom, 12) - 10, '#f0abfc', 11);
+        text(ctx, 'black hole', p.x, p.y - Math.max(q.rc * cam.zoom, 12) - 10, skin.hole, skin.valueSize);
       }
 
       if (state.weapon.type && drag.hover) {
         const w = toWorld(drag.hover.x, drag.hover.y), hit = bodyAt(w.x, w.y);
         const { x, y } = drag.hover;
-        ctx.strokeStyle = '#ff5c7a'; ctx.lineWidth = 1.6;
+        ctx.strokeStyle = skin.aim; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 7, y + dy * 7); ctx.lineTo(x + dx * 21, y + dy * 21); }
         ctx.stroke();
-        if (hit) text(ctx, `target: ${hit.body.name}`, x, y + 34, '#ff9db0', 11);
+        if (hit) text(ctx, `target: ${hit.body.name}`, x, y + 34, skin.aimText, skin.valueSize);
       }
 
       if (drag.mode === 'sling') {
         const p = toScreen(drag.wx, drag.wy);
         const v = slingVelocity();
         const r = BODIES[state.spawnType].R * cam.zoom;
-        ctx.strokeStyle = '#a78bfa'; ctx.fillStyle = 'rgba(167,139,250,0.22)'; ctx.lineWidth = 2;
+        ctx.strokeStyle = skin.sling; ctx.fillStyle = skin.slingFill; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.setLineDash([5, 4]); ctx.strokeStyle = '#fff';
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = skin.value;
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + (p.x - drag.sx), p.y + (p.y - drag.sy)); ctx.stroke();
         ctx.setLineDash([]);
-        text(ctx, `${(Math.hypot(v.x, v.y) * U.V0_KMS).toFixed(1)} km/s ${BODIES[state.spawnType].name}`, p.x, p.y - r - 14, '#e9d5ff', 11);
+        text(ctx, `${(Math.hypot(v.x, v.y) * U.V0_KMS).toFixed(1)} km/s ${BODIES[state.spawnType].name}`, p.x, p.y - r - 14, skin.value, skin.valueSize);
       }
       ctx.restore();
 
@@ -931,6 +970,7 @@
           const b = sim.spawn(state.spawnType, drag.wx, drag.wy, v.x, v.y);
           if (b) {
             seedRingsFor(b);
+            audio.play('sling');
             emit('loaded');
             emit('banner', { title: `NEW WORLD: ${b.name.toUpperCase()}`, sub: `Launched at ${(Math.hypot(v.x, v.y) * U.V0_KMS).toFixed(1)} km/s`, tone: 'info' });
             setRunning(true);
@@ -955,7 +995,8 @@
 
     function resize() {
       renderer.resize(...(options.size ? options.size() : [root.innerWidth, root.innerHeight]));
-      if (sim.bodies.length && sim.time === 0) fit(true);
+      if (sim.bodies.length && sim.time === 0 && cam.auto) fit(true);
+      emit('resized');
     }
     root.addEventListener('resize', resize);
 
@@ -977,9 +1018,15 @@
         overlay.style.cursor = type ? 'crosshair' : 'grab';
         emit('weapon');
       },
-      start(presetId = 'triple') {
+      // run a page's own opening, then start the clock
+      begin(open) {
         resize();
-        loadPreset(presetId, true);
+        open();
+        root.requestAnimationFrame(frame);
+      },
+      start(presetId = 'triple', launch = true) {
+        resize();
+        loadPreset(presetId, launch);
         root.requestAnimationFrame(frame);
       },
       resize

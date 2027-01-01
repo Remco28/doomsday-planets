@@ -416,7 +416,7 @@
         M: tpl.M, R: tpl.R, startM: tpl.M, rings: tpl.rings,
         start, end: s.n, outerStart: start + tpl.ringStart[tpl.rings],
         tris, rest: tpl.rest, area: tpl.area, broken: new Uint8Array(tris.length / 3),
-        cx: x, cy: y, vx, vy, angle: 0, spinPhase: Math.random() * 6.28,
+        cx: x, cy: y, vx, vy, angle: 0, spinPhase: 0,
         intact: 1, avgTemp: def.temp, atm: def.atmosphere ? 1 : 0, ringsLost: false,
         destroyed: false, absorbed: false, absorbedMass: 0, trail: [], scars: []
       };

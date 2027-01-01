@@ -2,1015 +2,831 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DOOMSDAY // Incursion Lab — Planet Collision Sandbox</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='13' cy='17' r='11' fill='%2338bdf8'/><circle cx='22' cy='12' r='8' fill='%23f43f5e'/></svg>">
+<meta name="viewport" content="width=1280">
+<title>Incursion: a planet collision lab</title>
+<meta name="description" content="Crash planets into each other with real masses, real layers and real momentum.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 0l4 9 9-5-4 10 7 4-8 3 3 9-9-5-6 7 0-9-10 1 6-7-8-5 10-2z' fill='%23ee3a22' stroke='%230b0b0d' stroke-width='2'/%3E%3C/svg%3E">
 <style>
-  :root {
-    --panel: rgba(9, 13, 26, 0.80);
-    --border: rgba(120, 180, 255, 0.18);
-    --text: #e6eefc;
-    --muted: #8ea2c7;
-    --accent: #38bdf8;
-    --violet: #a78bfa;
-    --danger: #ff4d6d;
-    --doom: #22c55e;
-    --warn: #f59e0b;
-    --radius: 14px;
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #03050b; color: var(--text); font-family: var(--font); user-select: none; -webkit-user-select: none; }
-  canvas#gl, canvas#overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  canvas#overlay { cursor: grab; touch-action: none; }
-  button { font-family: inherit; color: inherit; cursor: pointer; }
-  a { color: var(--accent); }
+@font-face { font-family: "Shantell Sans"; src: url(fonts/ShantellSans.woff2) format("woff2"); font-weight: 400 800; font-style: normal; font-display: swap; }
+@font-face { font-family: "Shantell Sans"; src: url(fonts/ShantellSans-Italic.woff2) format("woff2"); font-weight: 400 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "Dela Gothic One"; src: url(fonts/DelaGothicOne.woff2) format("woff2"); font-display: swap; }
+:root {
+  --black: #0b0b0d; --paper: #fff; --red: #ee3a22; --yellow: #ffd21a; --blue: #2585c7;
+  --measure: #ff3f9e;              /* physics only: if it is magenta, it is measured */
+  --quiet: #55565c; --wash: #ececee; --rule: 3px solid var(--black); --thin: 2px solid var(--black); --gutter: 12px;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  min-width: 1240px; min-height: 640px; padding: var(--gutter); background: var(--paper); color: var(--black);
+  font: 500 15px/1.4 "Shantell Sans", "Comic Sans MS", sans-serif; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--gutter);
+  overflow: hidden; -webkit-user-select: none; user-select: none;
+}
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: var(--paper); border: var(--thin); border-radius: 0; padding: 7px 10px; font-weight: 700; line-height: 1.15; }
+button:hover { background: var(--wash); }
+button:active { transform: translateY(1px); }
+button[aria-pressed=true], button[aria-checked=true] { background: var(--black); color: var(--paper); }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+a { color: inherit; text-underline-offset: 3px; }
+h2 { font: 400 23px/1.1 "Dela Gothic One", "Shantell Sans", sans-serif; }
+h3 { font-size: 16px; font-weight: 800; margin: 20px 0 7px; }
+.measure { color: var(--measure); font-weight: 800; font-size: 19px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quiet { color: var(--quiet); font-size: 14px; }
 
-  .glass {
-    background: linear-gradient(160deg, rgba(22, 30, 54, 0.82), var(--panel) 45%);
-    backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  }
+/* ---- the page ---- */
+#page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); min-height: 0; }
+#page.open { grid-template-columns: minmax(0, 1fr) 404px; }
+#picture { position: relative; border: var(--rule); background: var(--black); overflow: hidden; min-height: 0; }
+#picture canvas.layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#overlay { touch-action: none; }
+#nogl { display: none; position: absolute; inset: 0; background: var(--paper); place-items: center; padding: 40px; text-align: center; font-size: 20px; z-index: 5; }
 
-  /* top bar */
-  .topbar { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
-  .topbar > * { pointer-events: auto; }
-  .brand { display: flex; align-items: center; gap: 11px; padding: 8px 14px; }
-  .brand-badge { width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #ffd0b0, #ff4d6d 35%, #6b1238 70%, #14040e); box-shadow: 0 0 20px rgba(255, 77, 109, 0.6); }
-  .brand-title { font-size: 13px; font-weight: 800; letter-spacing: 1.4px; white-space: nowrap; }
-  .brand-sub { font-size: 11px; color: var(--muted); margin-top: 1px; white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-  .telemetry { display: flex; padding: 6px 6px; }
-  .stat { padding: 2px 11px; border-right: 1px solid rgba(255,255,255,0.08); min-width: 86px; }
-  .stat:last-child { border-right: none; }
-  .k { font-size: 9px; text-transform: uppercase; letter-spacing: 0.9px; color: var(--muted); white-space: nowrap; }
-  .v { font-family: var(--mono); font-size: 13px; font-weight: 700; margin-top: 2px; white-space: nowrap; }
-  .hot { color: var(--danger); } .warn { color: var(--warn); } .cool { color: var(--accent); }
-  .top-actions { display: flex; gap: 6px; }
-  .icon-btn { padding: 9px 12px; font-size: 12px; font-weight: 700; text-decoration: none; color: var(--text); white-space: nowrap; border-radius: 11px; }
-  .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
-  .icon-btn.on { border-color: var(--accent); background: rgba(56, 189, 248, 0.22); }
+/* caption boxes sit in the corners of the picture, as on a comic page */
+.corner { position: absolute; background: var(--paper); border: var(--rule); pointer-events: none; }
+#title { top: -3px; left: -3px; padding: 9px 18px 11px; font: 400 27px/1 "Dela Gothic One", sans-serif; transform-origin: 0 0; }
+#story { position: absolute; top: 62px; left: 15px; max-width: 430px; background: var(--yellow); border: var(--rule); padding: 9px 14px 11px; visibility: hidden; pointer-events: none; }
+#story.show { visibility: visible; }
+#story b { display: block; font: italic 800 20px/1.15 "Shantell Sans", sans-serif; }
+#story span { display: block; margin-top: 3px; font-weight: 600; text-wrap: pretty; }
+#story span:empty { display: none; }
+sup, sub { font-size: .68em; line-height: 0; }
+#speed { right: -3px; bottom: -3px; padding: 7px 16px 9px; text-align: right; }
+#speed small { display: block; font-size: 13px; font-weight: 600; }
+#speed b { font: italic 800 31px/1 "Shantell Sans", sans-serif; color: var(--measure); font-variant-numeric: tabular-nums; }
+#ground { left: -3px; bottom: -3px; width: 356px; visibility: hidden; padding: 0; }
+#ground.show { visibility: visible; }
+#ground canvas { display: block; width: 100%; }
+#ground p { border-bottom: var(--rule); background: var(--yellow); padding: 4px 12px 6px; font-weight: 700; font-style: italic; }
+#ground div { border-top: var(--rule); padding: 5px 12px 7px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 
-  /* sidebar */
-  .sidebar { position: fixed; top: 72px; left: 12px; bottom: 12px; width: 324px; z-index: 18; display: flex; flex-direction: column; overflow: hidden; transition: transform .25s cubic-bezier(.22,1,.36,1), opacity .2s; }
-  .sidebar.collapsed { transform: translateX(-345px); opacity: 0; pointer-events: none; }
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.25); }
-  .tab { padding: 11px 2px; background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .7px; }
-  .tab:hover { color: var(--text); }
-  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(56,189,248,0.09); }
-  .side-body { flex: 1; overflow-y: auto; padding: 12px; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.3) transparent; }
-  .pane { display: none; } .pane.active { display: block; }
-  .title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 14px 0 8px; display: flex; justify-content: space-between; align-items: center; }
-  .title:first-child { margin-top: 2px; }
+/* the cover, before the first launch */
+.cover #title { font-size: clamp(84px, 9.4vw, 168px); padding: 20px 34px 28px; }
+.cover #story { top: auto; bottom: 30px; left: 30px; max-width: 470px; visibility: visible; padding: 14px 20px 17px; }
+.cover #story b { font-size: 27px; }
+.cover #story span { font-size: 18px; }
+.cover #speed, .cover #ground { visibility: hidden; }
 
-  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; background: rgba(0,0,0,0.32); padding: 3px; border-radius: 10px; }
-  .seg button { border: none; background: none; color: var(--muted); font-size: 11px; font-weight: 700; padding: 7px 4px; border-radius: 8px; }
-  .seg button:hover { color: var(--text); }
-  .seg button.on { background: linear-gradient(135deg, #0284c7, #4f46e5); color: #fff; }
+/* ---- the strip ---- */
+#strip { border: var(--rule); padding: 10px 12px; display: grid; grid-template-columns: clamp(132px, 10.5vw, 172px) 80px minmax(286px, 1fr) 176px 264px 114px; gap: 12px; align-items: stretch; }
+#strip > div { display: grid; gap: 7px; align-content: stretch; }
+#bPlay { background: var(--red); border: var(--rule); font: 400 24px/1 "Dela Gothic One", sans-serif; padding: 6px; }
+#bPlay:hover { background: #ff5138; }
+#strip button, #strip a { min-height: 34px; }
+.two { grid-template-columns: 1fr 1fr; }
+.nav { grid-template-columns: repeat(3, 1fr); }
+.link { display: grid; place-items: center; font-weight: 700; }
+.slide { display: grid; grid-template-columns: max-content minmax(0, 1fr) 88px; align-items: center; gap: 10px; }
+.slide label { font-weight: 700; white-space: nowrap; width: 108px; }
+.slide .measure { text-align: right; }
+.seg { display: flex; }
+.seg button { flex: 1; padding-inline: 4px; margin-left: -2px; }
+.seg button:first-child { margin-left: 0; }
 
-  .slots { display: flex; flex-direction: column; gap: 6px; }
-  .slot { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 10px; text-align: left; padding: 6px 10px 6px 6px; border-radius: 11px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); }
-  .slot canvas { width: 46px; height: 46px; display: block; }
-  .slot b { font-size: 12.5px; display: block; }
-  .slot small { font-size: 10px; color: var(--muted); }
-  .slot .tag { font-family: var(--mono); font-size: 10px; font-weight: 800; }
-  .slot.sel { background: rgba(255,255,255,0.08); border-color: var(--c); box-shadow: inset 3px 0 0 var(--c); }
-  .slot.off { opacity: .35; }
-  .picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 8px; }
-  .pick { padding: 4px 0 3px; border-radius: 9px; background: rgba(0,0,0,0.25); border: 1px solid transparent; font-size: 9.5px; font-weight: 700; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  .pick canvas { width: 44px; height: 44px; }
-  .pick:hover { border-color: rgba(255,255,255,0.3); color: var(--text); transform: translateY(-1px); }
-  .pick.on { border-color: var(--accent); background: rgba(56,189,248,0.16); color: #fff; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: none; cursor: pointer; display: block; --at: 50%; }
+input[type=range]::-webkit-slider-runnable-track { height: 12px; border: var(--thin); background: linear-gradient(var(--blue), var(--blue)) 0 0 / var(--at) 100% no-repeat var(--paper); }
+input[type=range]::-moz-range-track { height: 8px; border: var(--thin); background: var(--paper); }
+input[type=range]::-moz-range-progress { height: 8px; background: var(--blue); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 26px; margin-top: -9px; background: var(--paper); border: var(--rule); border-radius: 0; }
+input[type=range]::-moz-range-thumb { width: 9px; height: 20px; background: var(--paper); border: var(--rule); border-radius: 0; }
 
-  .box { background: rgba(255,255,255,0.028); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 9px 10px; margin-bottom: 8px; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 5px; }
-  .val { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--accent); text-align: right; }
-  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.4; margin-top: 5px; }
-  input[type=range] { width: 100%; height: 5px; -webkit-appearance: none; appearance: none; background: rgba(148,163,184,0.24); border-radius: 99px; outline: none; display: block; margin: 5px 0; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--c, var(--accent)); border: 2px solid #fff; cursor: pointer; box-shadow: 0 0 10px var(--c, var(--accent)); }
-  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--accent)); border: 2px solid #fff; cursor: pointer; }
-  select { width: 100%; background: #0d1428; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px; font-size: 11.5px; }
+.check { display: flex; align-items: center; gap: 9px; padding: 5px 0; font-weight: 600; cursor: pointer; border: 0; background: none; text-align: left; width: 100%; }
+.check:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.check::before { content: ""; flex: none; width: 19px; height: 19px; border: var(--thin); background: var(--paper); }
+.check[aria-checked=true] { background: none; color: inherit; }
+.check[aria-checked=true]::before { background: linear-gradient(var(--black), var(--black)) center / 11px 11px no-repeat var(--paper); }
+.checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
 
-  .btn { width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); font-size: 12px; font-weight: 800; letter-spacing: .3px; transition: all .15s; }
-  .btn:hover { filter: brightness(1.2); transform: translateY(-1px); }
-  .btn.blue { background: linear-gradient(135deg, rgba(14,165,233,.35), rgba(56,189,248,.14)); border-color: rgba(56,189,248,.6); }
-  .btn.green { background: linear-gradient(135deg, rgba(34,197,94,.3), rgba(16,185,129,.1)); border-color: rgba(34,197,94,.6); }
-  .btn.red { background: linear-gradient(135deg, rgba(244,63,94,.35), rgba(190,18,60,.16)); border-color: rgba(244,63,94,.65); }
-  .btn.violet { background: linear-gradient(135deg, rgba(167,139,250,.35), rgba(124,58,237,.14)); border-color: rgba(167,139,250,.65); }
-  .btn.on { box-shadow: 0 0 20px rgba(255,255,255,0.25); filter: brightness(1.35); }
-  .pills { display: flex; gap: 5px; margin-top: 7px; }
-  .pill { flex: 1; padding: 5px 6px; font-size: 10.5px; font-weight: 700; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: var(--muted); }
-  .pill.on { background: rgba(56,189,248,.24); border-color: var(--accent); color: #fff; }
+/* ---- the drawer ---- */
+#drawer { border: var(--rule); display: none; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+#page.open #drawer { display: grid; }
+#drawer header { display: flex; justify-content: space-between; align-items: center; padding: 11px 16px 12px; border-bottom: var(--rule); }
+.pane { display: none; overflow-y: auto; padding: 0 16px 20px; scrollbar-width: thin; scrollbar-color: var(--black) var(--paper); user-select: text; }
+.pane.on { display: block; }
+.pane > :first-child { margin-top: 14px; }
+.field { margin-top: 12px; }
+.field .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.field label { font-weight: 700; }
+.field p { margin-top: 1px; }
 
-  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .chip { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 9px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 11px; color: var(--muted); text-align: left; }
-  .chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.2); flex: none; }
-  .chip.on { background: rgba(56,189,248,.14); border-color: rgba(56,189,248,.5); color: var(--text); }
-  .chip.on::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-
-  .preset { display: block; width: 100%; text-align: left; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
-  .preset:hover { background: rgba(56,189,248,.1); border-color: rgba(56,189,248,.45); }
-  .preset.on { background: rgba(56,189,248,.16); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-  .preset div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .preset b { font-size: 12px; }
-  .preset span.t { font-size: 9px; font-weight: 800; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted); white-space: nowrap; }
-  .preset span.triple { background: rgba(244,63,94,.22); color: #fda4af; }
-  .preset span.double { background: rgba(245,158,11,.22); color: #fcd34d; }
-  .preset span.chaos { background: rgba(167,139,250,.22); color: #ddd6fe; }
-  .preset span.tech { background: rgba(34,197,94,.22); color: #86efac; }
-  .preset span.story { background: rgba(56,189,248,.22); color: #bae6fd; }
-  .preset p { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
-
-  #cutaway { width: 100%; display: block; }
-  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 4px; }
-  .forecast b.big { font-size: 15px; letter-spacing: 1px; }
-
-  /* right HUD */
-  .hud { position: fixed; top: 72px; right: 12px; bottom: 12px; z-index: 18; width: 292px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; scrollbar-width: none; pointer-events: none; }
-  .hud > * { pointer-events: auto; flex: none; }
-  .card { overflow: hidden; }
-  .card.alert { border-color: rgba(255,82,102,.55); box-shadow: 0 0 24px rgba(255,77,109,.28); }
-  .card-h { display: flex; justify-content: space-between; align-items: center; padding: 7px 11px; background: rgba(0,0,0,0.3); border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .9px; color: var(--muted); }
-  .badge { font-family: var(--mono); font-size: 9.5px; padding: 2px 6px; border-radius: 4px; background: rgba(56,189,248,.16); color: var(--accent); }
-  .card.alert .badge { background: rgba(255,77,109,.24); color: #fda4af; }
-  #sky, #energy { display: block; width: 100%; }
-  .tri { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(0,0,0,0.25); border-top: 1px solid rgba(255,255,255,0.07); }
-  .tri > div { padding: 6px 8px; border-right: 1px solid rgba(255,255,255,0.06); }
-  .tri .v { font-size: 11.5px; }
-  .pad { padding: 8px 11px; }
-  .mrow { display: grid; grid-template-columns: 10px 1fr auto; gap: 7px; align-items: center; font-size: 11px; margin-bottom: 3px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; }
-  .mrow span:last-child { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
-  .total { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.15); font-size: 11px; display: flex; justify-content: space-between; align-items: baseline; }
-  .total b { font-family: var(--mono); color: var(--doom); }
-  .legend { display: flex; justify-content: space-between; padding: 6px 11px; font-size: 10px; color: var(--muted); font-family: var(--mono); border-top: 1px solid rgba(255,255,255,0.06); }
-  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-  .prow { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 11px; padding: 5px 7px; border-radius: 7px; background: rgba(255,255,255,0.03); border: 1px solid transparent; margin-bottom: 4px; }
-  .prow:hover { border-color: rgba(255,255,255,0.2); }
-  .prow.on { border-color: var(--accent); background: rgba(56,189,248,.12); }
-  .prow span:first-child { display: flex; gap: 7px; align-items: center; font-weight: 700; }
-  .prow span:last-child { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
-  .bar { height: 7px; border-radius: 99px; overflow: hidden; display: flex; background: rgba(255,255,255,0.08); margin: 6px 0; }
-  .bar i { display: block; height: 100%; transition: width .25s; }
-
-  /* dock, banner, cards */
-  .dock { position: fixed; bottom: 14px; left: calc(50% + 16px); transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 4px; border-radius: 999px; padding: 6px 8px; white-space: nowrap; }
-  .dock button { border: none; background: rgba(255,255,255,0.07); height: 34px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-  .dock button:hover { background: rgba(56,189,248,.24); }
-  .dock button.primary { background: linear-gradient(135deg, #0284c7, #4f46e5); padding: 0 16px; box-shadow: 0 0 18px rgba(59,90,235,.55); min-width: 100px; }
-  .dock button.on { background: rgba(245,158,11,.3); color: #fde68a; box-shadow: inset 0 0 0 1px rgba(245,158,11,.6); }
-  .speeds { display: flex; gap: 2px; background: rgba(0,0,0,0.35); padding: 3px; border-radius: 999px; }
-  .speeds button { height: 28px; padding: 0 7px; background: none; font-family: var(--mono); font-size: 11px; color: var(--muted); }
-  .speeds button.on { background: var(--accent); color: #03111d; box-shadow: none; }
-  .hintline { position: fixed; bottom: 66px; left: calc(50% + 16px); transform: translateX(-50%); z-index: 15; font-size: 11px; color: rgba(203,213,225,.75); background: rgba(5,8,16,.6); padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.08); pointer-events: none; white-space: nowrap; max-width: calc(100vw - 680px); overflow: hidden; text-overflow: ellipsis; }
-
-  .banner { position: fixed; top: 82px; left: 50%; z-index: 25; transform: translate(-50%, -12px); opacity: 0; transition: all .3s; pointer-events: none; text-align: center; padding: 9px 22px; max-width: min(520px, calc(100vw - 690px)); min-width: 260px; }
-  .banner.show { opacity: 1; transform: translate(-50%, 0); }
-  .banner b { display: block; font-size: 13px; letter-spacing: 1px; }
-  .banner span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-  .banner.bad { border-color: rgba(255,77,109,.7); box-shadow: 0 0 34px rgba(255,77,109,.35); }
-  .banner.warn { border-color: rgba(245,158,11,.7); box-shadow: 0 0 34px rgba(245,158,11,.28); }
-
-  .study { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 30; width: 420px; padding: 16px 18px; display: none; border-color: rgba(56,189,248,.5); }
-  .study.show { display: block; }
-  .study h3 { font-size: 13px; letter-spacing: 1.4px; margin-bottom: 9px; color: var(--accent); }
-  .study table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  .study td { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.07); }
-  .study td:last-child { text-align: right; font-family: var(--mono); font-weight: 700; }
-  .study .actions { display: flex; gap: 7px; margin-top: 11px; }
-
-  .modal-bg { position: fixed; inset: 0; z-index: 50; background: rgba(3,6,14,.76); backdrop-filter: blur(8px); display: none; place-items: center; padding: 20px; }
-  .modal-bg.open { display: grid; }
-  .modal { width: min(860px, 95vw); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; background: #0c1326; user-select: text; -webkit-user-select: text; }
-  .modal-h { padding: 14px 20px; border-bottom: 1px solid rgba(255,255,255,0.09); display: flex; justify-content: space-between; align-items: center; }
-  .modal-h h2 { font-size: 15px; }
-  .modal-h button { border: none; background: rgba(255,255,255,0.08); width: 30px; height: 30px; border-radius: 8px; }
-  .modal-b { padding: 18px 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.55; color: #d5e2f8; }
-  .modal-b h3 { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; margin: 16px 0 6px; }
-  .modal-b h3:first-child { margin-top: 0; }
-  .eqs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .eq { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 11px 12px; }
-  .eq b { font-size: 11px; color: var(--warn); text-transform: uppercase; letter-spacing: .6px; }
-  .eq code { display: block; font-family: var(--mono); font-size: 13px; color: #fff; margin: 5px 0; }
-  .eq p { font-size: 11.5px; color: var(--muted); }
-  .kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); }
-  #nogl { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 30px; z-index: 99; background: #03050b; }
+.slots { display: grid; grid-template-columns: repeat(3, 1fr); }
+.slots button { padding: 7px 4px 8px; margin-left: -2px; font-size: 14px; text-align: center; position: relative; }
+.slots button:first-child { margin-left: 0; }
+.slots canvas { display: block; width: 84px; height: 84px; margin: 0 auto 4px; }
+.slots small { display: block; font-size: 13px; font-weight: 500; }
+.slots .out canvas { opacity: .25; }
+.picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.picker button { border-color: transparent; padding: 4px 0 6px; font-size: 13px; font-weight: 600; }
+.picker canvas { display: block; width: 54px; height: 54px; margin: 0 auto 2px; }
+.picker button[aria-pressed=true] { background: var(--paper); color: inherit; border-color: var(--black); }
+#cutaway { width: 100%; display: block; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 5px 0; border-bottom: 1px solid #c9c9ce; vertical-align: baseline; }
+td:last-child { text-align: right; }
+.scene { display: grid; grid-template-columns: 30px 1fr; gap: 4px 8px; width: 100%; text-align: left; border: 0; border-bottom: var(--thin); padding: 10px 4px 12px; }
+.scene b { font-size: 16px; }
+.scene i { font-style: normal; font-weight: 800; font-size: 16px; }
+.scene p { grid-column: 2; font-weight: 500; font-size: 14px; }
+.wide { width: 100%; padding: 11px; margin-top: 10px; }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.row > * { flex: 1; }
+select { width: 100%; border: var(--thin); border-radius: 0; background: var(--paper); padding: 8px; font-weight: 600; }
+#momentum, #energy { width: 100%; display: block; border: var(--thin); margin-top: 4px; }
+#stopped { display: none; }
+#stopped.on { display: block; }
+#stopped button { background: var(--red); }
+.fate { display: flex; height: 26px; border: var(--thin); margin: 6px 0; }
+.fate i { display: block; }
+#fMerged { background: var(--measure); }
+#fOrbit { background: repeating-linear-gradient(-45deg, var(--measure) 0 4px, var(--paper) 4px 8px); }
+.worlds button { display: flex; justify-content: space-between; width: 100%; border: 0; border-bottom: 1px solid #c9c9ce; padding: 7px 2px; text-align: left; }
+.worlds button[aria-pressed=true] { background: none; color: inherit; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.eq { border-bottom: var(--thin); padding: 11px 0; }
+.eq code { display: block; font: italic 700 18px/1.3 "Shantell Sans", sans-serif; color: var(--black); margin: 2px 0; }
+#guide p + p { margin-top: 9px; }
+kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; display: inline-block; min-width: 26px; text-align: center; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; }
 </style>
 </head>
 <body>
 
-<canvas id="gl"></canvas>
-<canvas id="overlay"></canvas>
-<div id="nogl">This lab needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration turned on.</div>
-
-<header class="topbar">
-  <div class="brand glass">
-    <div class="brand-badge"></div>
-    <div>
-      <div class="brand-title">INCURSION LAB</div>
-      <div class="brand-sub" id="brandSub">Three worlds. One point.</div>
+<main id="page">
+  <section id="picture" class="cover" aria-label="The collision">
+    <canvas class="layer" id="gl"></canvas>
+    <canvas class="layer" id="overlay"></canvas>
+    <h1 class="corner" id="title">Incursion</h1>
+    <div id="story" role="status"><b>Three Earths. One point in space.</b><span>You set the speed and the angle. Gravity does the rest.</span></div>
+    <div class="corner" id="ground">
+      <p id="gTitle"></p>
+      <canvas id="sky" width="700" height="360"></canvas>
+      <div><span id="gWhat">Width across the sky</span><b class="measure" id="gFill"></b></div>
     </div>
-  </div>
-  <div class="telemetry glass">
-    <div class="stat"><div class="k">Incursion clock</div><div class="v cool" id="tClock">00:00:00</div></div>
-    <div class="stat"><div class="k">Top closing speed</div><div class="v" id="tSpeed">0.0 km/s</div></div>
-    <div class="stat"><div class="k" id="tBindK">Energy ÷ binding</div><div class="v" id="tBind">—</div></div>
-    <div class="stat"><div class="k">Peak shock temp</div><div class="v" id="tTemp">288 K</div></div>
-    <div class="stat"><div class="k">Dino-killers</div><div class="v" id="tChicx">0</div></div>
-    <div class="stat"><div class="k">Phase</div><div class="v cool" id="tPhase">APPROACH</div></div>
-  </div>
-  <div class="top-actions">
-    <button class="icon-btn glass" id="bPanel" title="Show or hide controls (H)">☰</button>
-    <button class="icon-btn glass" id="bAudio" title="Sound (M)">🔇</button>
-    <button class="icon-btn glass" id="bGuide">⚡ Physics</button>
-    <a class="icon-btn glass" href="mobile.html" title="Phone version">📱 Phone</a>
-  </div>
-</header>
+    <div class="corner" id="speed"><small id="speedWhat">Fastest closing speed</small><b id="speedNow">0.0 km/s</b></div>
+    <div id="nogl">This needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration turned on.</div>
+  </section>
 
-<div class="banner glass" id="banner"><b></b><span></span></div>
+  <aside id="drawer" aria-label="Details">
+    <header><h2 id="dTitle">Worlds</h2><button id="bClose">Close</button></header>
 
-<aside class="sidebar glass" id="sidebar">
-  <div class="tabs">
-    <button class="tab active" data-tab="worlds">Worlds</button>
-    <button class="tab" data-tab="scenarios">Scenarios</button>
-    <button class="tab" data-tab="vars">Variables</button>
-    <button class="tab" data-tab="weapons">Weapons</button>
-  </div>
-  <div class="side-body">
-
-    <div class="pane active" id="pane-worlds">
-      <div class="seg" id="modeSeg">
-        <button data-mode="triple">3 at once</button>
-        <button data-mode="staggered">2 at a time</button>
-        <button data-mode="double">Duel</button>
+    <div class="pane" id="p-worlds">
+      <div class="seg" id="modes">
+        <button data-mode="triple">3 at once</button><button data-mode="staggered">2, then 1</button><button data-mode="double">Just 2</button>
       </div>
-      <div class="title"><span>Colliding worlds</span><button class="pill" id="bEarths" style="flex:0;white-space:nowrap">Reset to 3 Earths</button></div>
+      <h3>Pick a slot, then a world</h3>
       <div class="slots" id="slots"></div>
-      <div class="picker" id="picker"></div>
-      <div class="box" style="margin-top:8px">
-        <div class="row"><span id="massLabel">Mass</span><span class="val" id="massVal">1.00×</span></div>
-        <input type="range" id="sMass" min="0.25" max="3" step="0.05" value="1">
+      <div class="picker" id="picker" style="margin-top:8px"></div>
+      <div class="field">
+        <div class="top"><label for="sMass" id="massName">Mass</label><span class="measure" id="vMass"></span></div>
+        <input type="range" id="sMass" min="0.25" max="3" step="0.05">
       </div>
-      <button class="btn violet" id="bAim">🎯 Aim the launch yourself</button>
-
-      <div class="title">Forecast</div>
-      <div class="box forecast">
-        <div class="row"><b class="big" id="fcOutcome">MERGER</b><span class="val" id="fcSpeed"></span></div>
-        <div class="hint" id="fcDetail"></div>
-      </div>
-
-      <div class="title"><span id="insideTitle">Inside Earth</span></div>
-      <div class="box">
-        <canvas id="cutaway" width="600" height="340"></canvas>
-        <div class="facts" id="facts"></div>
-        <div class="hint" id="factText"></div>
-      </div>
+      <button class="wide" id="bEarths">Back to three Earths</button>
+      <h3 id="insideTitle">Inside Earth</h3>
+      <canvas id="cutaway" width="736" height="380"></canvas>
+      <table id="facts"></table>
+      <p id="factText" style="margin-top:10px"></p>
     </div>
 
-    <div class="pane" id="pane-scenarios">
-      <div class="title"><span>Moves — with your worlds</span><span>keys 1–7</span></div>
-      <div id="movePresets"></div>
-      <div class="title"><span>Solar System stories</span><span>keys 8 9 0</span></div>
-      <div id="storyPresets"></div>
+    <div class="pane" id="p-scenes">
+      <h3>Moves, using the worlds you picked</h3><div id="moves"></div>
+      <h3>Stories from the real Solar System</h3><div id="stories"></div>
     </div>
 
-    <div class="pane" id="pane-vars">
-      <div class="title">Launch setup</div>
-      <div class="box">
-        <div class="row"><span>Approach speed</span><span class="val" id="vApproach"></span></div>
-        <input type="range" id="sApproach" min="0" max="32" step="0.5">
-        <div class="hint">Even from 0 km/s, gravity alone slams two Earths together at about 11 km/s.</div>
-      </div>
-      <div class="box">
-        <div class="row"><span>Impact angle</span><span class="val" id="vAngle"></span></div>
-        <input type="range" id="sAngle" min="0" max="75" step="1">
-        <div class="hint">0° is dead centre. Around 45° is the classic moon-making hit.</div>
-      </div>
-      <div class="box">
-        <div class="row"><span>Third world delay</span><span class="val" id="vStagger"></span></div>
-        <input type="range" id="sStagger" min="0" max="14" step="0.5">
-        <div class="row" style="margin-top:8px"><span>Starting distance</span><span class="val" id="vDist"></span></div>
-        <input type="range" id="sDist" min="3" max="14" step="0.2">
-      </div>
-      <div class="title">Laws of the universe (live)</div>
-      <div class="box">
-        <div class="row"><span>Gravity strength (G)</span><span class="val" id="vGravity">1.00×</span></div>
-        <input type="range" id="sGravity" min="0" max="3" step="0.05" value="1">
-        <div class="hint">Switch it to 0 mid-crash and watch everything fly off in straight lines.</div>
-      </div>
-      <div class="box">
-        <div class="row"><span>Bounciness</span><span class="val" id="vElastic">0.12 (rocky)</span></div>
-        <input type="range" id="sElastic" min="0.05" max="0.95" step="0.05" value="0.12">
-        <div class="hint">Low turns motion into heat. High is cosmic billiards.</div>
-      </div>
-      <div class="title">Impact moment</div>
-      <div class="chips">
-        <button class="chip" data-opt="freeze">Freeze at impact</button>
-        <button class="chip" data-opt="slowmo">Auto slow-mo</button>
-        <button class="chip" data-opt="cinema">Impact camera</button>
-        <button class="chip" data-opt="shake">Camera shake</button>
-      </div>
-      <div class="title">Overlays</div>
-      <div class="chips">
-        <button class="chip" data-opt="vectors">Velocity arrows</button>
-        <button class="chip" data-opt="labels">Labels</button>
-        <button class="chip" data-opt="trails">Trails</button>
-        <button class="chip" data-opt="roche">Roche limits</button>
-        <button class="chip" data-opt="grid">Gravity grid</button>
-        <button class="chip" data-opt="glow">Heat glow</button>
-        <button class="chip" data-opt="hud">Right-hand panels</button>
-      </div>
-      <div class="title">Camera</div>
-      <div class="pills">
-        <button class="pill" data-cam="com">Auto</button>
-        <button class="pill" data-cam="0">World A</button>
-        <button class="pill" data-cam="free">Free</button>
-      </div>
+    <div class="pane" id="p-rules">
+      <h3>The laws of this universe</h3>
+      <div class="field"><div class="top"><label for="sGravity">Gravity</label><span class="measure" id="vGravity">1.00×</span></div>
+        <input type="range" id="sGravity" min="0" max="3" step="0.05" value="1"><p class="quiet">Turn it to zero in the middle of a crash and everything leaves in straight lines.</p></div>
+      <div class="field"><div class="top"><label for="sElastic">Bounciness</label><span class="measure" id="vElastic">0.12</span></div>
+        <input type="range" id="sElastic" min="0.05" max="0.95" step="0.05" value="0.12"><p class="quiet">Low turns motion into heat, like real rock. High is billiards.</p></div>
+      <h3>The set-up</h3>
+      <div class="field"><div class="top"><label for="sDist">Starting distance</label><span class="measure" id="vDist"></span></div><input type="range" id="sDist" min="3" max="14" step="0.2"></div>
+      <div class="field"><div class="top"><label for="sStagger">Third world arrives late by</label><span class="measure" id="vStagger"></span></div><input type="range" id="sStagger" min="0" max="14" step="0.5"></div>
+      <h3>At the moment of impact</h3>
+      <div class="checks"><button class="check" data-opt="freeze">Stop the action</button><button class="check" data-opt="slowmo">Slow motion</button><button class="check" data-opt="cinema">Move the camera in</button><button class="check" data-opt="shake">Shake</button></div>
+      <h3>Show</h3>
+      <div class="checks"><button class="check" data-opt="vectors">Speed arrows</button><button class="check" data-opt="labels">Names</button><button class="check" data-opt="roche">Roche limits</button><button class="check" data-opt="grid">Bent spacetime</button><button class="check" data-opt="trails">Paths</button><button class="check" data-opt="ground">View from the ground</button></div>
+      <h3>Camera</h3>
+      <div class="seg" id="cams"><button data-cam="com">Everything</button><button data-cam="0">World A</button><button data-cam="free">Stay put</button></div>
     </div>
 
-    <div class="pane" id="pane-weapons">
-      <div class="title">Fire at a planet</div>
-      <div class="seg" id="weaponSeg">
-        <button data-w="impactor">☄ Impactor</button>
-        <button data-w="antimatter">⚛ Antimatter</button>
-        <button data-w="blackhole">● Black hole</button>
-      </div>
-      <div class="box" style="margin-top:8px" id="weaponBox">
-        <div class="row"><span id="wName">Kinetic impactor</span></div>
-        <div class="val" id="wTitle" style="text-align:left"></div>
-        <input type="range" id="sPower">
-        <div class="hint" id="wLines"></div>
-        <button class="btn red" id="bArm" style="margin-top:8px">Arm — then click a planet</button>
-      </div>
-
-      <div class="title">Reed &amp; Doom’s plasma cannons</div>
-      <div class="box">
-        <button class="btn blue" id="bPlasma">⚡ Fire repulsion cannons (P)</button>
-        <div class="pills" id="powerPills">
-          <button class="pill" data-power="0.12">Realistic</button>
-          <button class="pill on" data-power="1.8">Reed spec</button>
-          <button class="pill" data-power="5.5">God tier</button>
-        </div>
-        <button class="btn green" id="bDoom" style="margin-top:8px">🜂 Doom’s sabotage (D)</button>
-      </div>
-
-      <div class="title">Antimatter core bomb (Earth-1127)</div>
-      <div class="box">
-        <div class="pills" id="bombPills" style="margin:0 0 7px"></div>
-        <button class="btn red" id="bBomb">☢ Detonate the core (B)</button>
-        <div class="hint" id="bombHint"></div>
-      </div>
-
-      <div class="title">Sling a new world</div>
-      <div class="box">
-        <select id="spawnType"></select>
-        <button class="btn violet" id="bSling" style="margin-top:7px">Drag in space to launch it</button>
-        <div class="hint">Or hold <b>Shift</b> and drag any time. Pull back like a slingshot.</div>
-      </div>
+    <div class="pane" id="p-weapons">
+      <h3>Fire at a planet</h3>
+      <div class="seg" id="weapons"><button data-w="impactor">Impactor</button><button data-w="antimatter">Antimatter</button><button data-w="blackhole">Black hole</button></div>
+      <div class="field"><div class="top"><label for="sPower" id="powerName">Energy</label></div><input type="range" id="sPower"></div>
+      <p class="measure" id="wTitle" style="white-space:normal"></p>
+      <p id="wLines" style="margin-top:6px"></p>
+      <button class="wide" id="bArm">Take aim, then click a planet</button>
+      <h3>Reed and Doom’s plasma cannons</h3>
+      <div class="seg" id="powers"><button data-power="0.12">Realistic</button><button data-power="1.8">As in the film</button><button data-power="5.5">Absurd</button></div>
+      <div class="row"><button id="bPlasma">Push them apart</button><button id="bDoom">Doom’s sabotage</button></div>
+      <h3>Antimatter bomb in the core</h3>
+      <div class="seg" id="bombs"></div>
+      <button class="wide" id="bBomb">Set it off</button>
+      <p class="quiet" id="bombHint" style="margin-top:8px"></p>
+      <h3>Throw in another world</h3>
+      <select id="spawnType" aria-label="World to throw"></select>
+      <button class="wide" id="bSling">Drag in the picture to throw it</button>
+      <p class="quiet" style="margin-top:8px">Or hold Shift and drag at any time. Pull back like a slingshot.</p>
     </div>
-  </div>
-</aside>
 
-<section class="hud" id="hud">
-  <div class="card glass" id="skyCard">
-    <div class="card-h"><span id="skyTitle">Sky view</span><span class="badge" id="skyBadge">CLEAR SKY</span></div>
-    <canvas id="sky" width="584" height="270"></canvas>
-    <div class="tri">
-      <div><div class="k">Your gravity</div><div class="v" id="skyG">9.81</div></div>
-      <div><div class="k">Sky filled</div><div class="v" id="skyFill">0°</div></div>
-      <div><div class="k">Nearest gap</div><div class="v" id="skyGap">—</div></div>
+    <div class="pane" id="p-physics">
+      <div id="stopped"><button class="wide" id="bResume" style="margin-top:0">Go on in slow motion</button></div>
+      <h3 id="impactTitle">What will happen</h3>
+      <p id="impactText"></p>
+      <table id="impactTable" style="margin-top:6px"></table>
+      <h3>Momentum</h3>
+      <p>Add up every world’s arrow. A crash changes each one, never the total.</p>
+      <canvas id="momentum" width="736" height="400"></canvas>
+      <p class="quiet" id="momNote" style="margin-top:6px"></p>
+      <h3>Energy</h3>
+      <p>Falling turns gravity into motion. Impact turns motion into heat.</p>
+      <canvas id="energy" width="736" height="330"></canvas>
+      <div id="fate"><h3>Where the matter ends up</h3>
+      <div class="fate" aria-hidden="true"><i id="fMerged"></i><i id="fOrbit"></i></div>
+      <table><tr><td>In one body</td><td class="measure" id="pM"></td></tr><tr><td>In orbit</td><td class="measure" id="pO"></td></tr><tr><td>Gone for good</td><td class="measure" id="pE"></td></tr></table>
+      <p id="fateText" style="margin-top:8px;font-weight:700"></p></div>
+      <h3>Follow a world</h3>
+      <div class="worlds" id="worldRows"></div>
     </div>
-  </div>
 
-  <div class="card glass">
-    <div class="card-h"><span>Momentum (kg·m/s)</span><span class="badge">CONSERVED</span></div>
-    <div class="pad">
-      <div id="momRows"></div>
-      <div class="total"><span>Total (as vectors)</span><b id="momTotal">0</b></div>
-      <div class="hint" id="momNote"></div>
-    </div>
-  </div>
-
-  <div class="card glass">
-    <div class="card-h"><span>Energy (joules)</span><span class="badge" id="eBadge">LIVE</span></div>
-    <canvas id="energy" width="584" height="180"></canvas>
-    <div class="legend">
-      <span><i style="background:#38bdf8"></i>Motion <b id="legKE">0</b></span>
-      <span><i style="background:#a78bfa"></i>Gravity <b id="legPE">0</b></span>
-      <span><i style="background:#fb923c"></i>Heat <b id="legQ">0</b></span>
-    </div>
-  </div>
-
-  <div class="card glass">
-    <div class="card-h"><span>Worlds &amp; aftermath</span><span style="font-size:9px">click to follow</span></div>
-    <div class="pad">
-      <div id="worldRows"></div>
-      <div class="row" style="margin:7px 0 0"><b class="warn" style="font-size:10.5px" id="fateText">READY</b><span class="val" id="fateMass"></span></div>
-      <div class="bar"><i id="barM" style="background:#fb923c;width:100%"></i><i id="barO" style="background:#38bdf8;width:0"></i><i id="barE" style="background:#f43f5e;width:0"></i></div>
-      <div class="row" style="font-family:var(--mono);font-size:9.5px;margin:0">
-        <span style="color:#fb923c">Core <b id="pM">100%</b></span>
-        <span style="color:#38bdf8">Orbit <b id="pO">0%</b></span>
-        <span style="color:#f43f5e">Escaped <b id="pE">0%</b></span>
-      </div>
-    </div>
-  </div>
-</section>
-
-<div class="study glass" id="study">
-  <h3 id="studyTitle">FROZEN AT IMPACT</h3>
-  <table id="studyTable"></table>
-  <div class="hint" id="studyNote"></div>
-  <div class="actions">
-    <button class="btn blue" id="bResume">▶ Resume in slow motion</button>
-    <button class="btn" id="bLook" style="width:auto;white-space:nowrap">Look around</button>
-  </div>
-</div>
-
-<div class="hintline">Drag arrow tips to aim · Scroll to zoom · Drag space to pan · Shift+drag to sling a world · Space to pause</div>
-
-<nav class="dock glass">
-  <button class="primary" id="bPlay">▶ Launch</button>
-  <button id="bStep" title="Step one frame">⏭</button>
-  <button id="bReset" title="Rewind to the start (R)">↺ Reset</button>
-  <button id="bAim2" title="Rewind and aim by hand (A)">🎯 Aim</button>
-  <div class="speeds" id="speeds">
-    <button data-s="0.1">0.1×</button><button data-s="0.35">0.35×</button><button data-s="1" class="on">1×</button><button data-s="2.5">2.5×</button>
-  </div>
-  <button id="bFreeze" title="Pause automatically at the moment of impact (F)">⏸ at impact</button>
-  <button id="bFit" title="Fit everything on screen (C)">⌖ Fit</button>
-</nav>
-
-<div class="modal-bg" id="guide">
-  <div class="modal glass">
-    <div class="modal-h"><h2>⚡ The movie scene vs. real astrophysics</h2><button id="bCloseGuide">✕</button></div>
-    <div class="modal-b">
-      <h3>The setup (Avengers: Doomsday)</h3>
-      <p>Cascading <b>incursions</b> leave three Earths on a collision course: <b>616</b> (the Avengers), <b>828</b> (the Fantastic Four) and <b>10005</b> (the X-Men, fresh from surviving an incursion with Earth-1127 by setting off an antimatter bomb). Reed Richards and Victor von Doom build plasma cannons to push the worlds apart, until Doom sabotages them.</p>
-      <h3>What real physics does</h3>
-      <div class="eqs">
-        <div class="eq"><b>Free-fall speed</b><code>v = √(2G(M₁+M₂)/(R₁+R₂))</code><p>Two Earths released from rest hit at about 11 km/s. Jupiter pulls things in at about 60 km/s.</p></div>
-        <div class="eq"><b>Roche limit</b><code>d ≈ 2.44 R (ρ_big/ρ_small)^⅓</code><p>Inside it, tides beat self-gravity. That is why Saturn has rings instead of one more moon.</p></div>
-        <div class="eq"><b>Binding energy</b><code>U = ∫ G m(r) dm / r</code><p>The energy to pull a world completely apart. Earth: about 2.4×10³² J. Jupiter: about 2.6×10³⁶ J.</p></div>
-        <div class="eq"><b>Momentum is conserved</b><code>Σ m·v = constant</code><p>Collisions turn motion energy into heat, but the total momentum never changes. Watch the right-hand panel.</p></div>
-        <div class="eq"><b>Shock heating</b><code>ΔT ≈ ½v² / c</code><p>Ice turns to vapor at a few km/s. Rock needs roughly 7–11 km/s. Hydrogen takes far more energy per degree.</p></div>
-        <div class="eq"><b>Newton’s second law</b><code>a = F / M</code><p>The same cannon that shoves an Earth around barely tickles Jupiter, which has 318 times the mass.</p></div>
-      </div>
-      <h3>Experiments to try</h3>
-      <p>• Set approach speed to <b>0</b> and let gravity do all the work.<br>
-      • Turn on <b>Freeze at impact</b>, then compare the energy to the binding energy.<br>
-      • Fire a <b>dinosaur-killer</b> sized impactor (10⁻⁹ of binding) at Earth. Then try 1×.<br>
-      • Send a Moon into Jupiter and look for the scar. Then send Jupiter into Saturn.<br>
-      • Aim two worlds by hand so they just graze.</p>
+    <div class="pane" id="p-guide">
+      <div id="guide">
+      <h3>The setup</h3>
+      <p>In <i>Avengers: Doomsday</i>, cascading incursions put three Earths on a collision course: 616, home of the Avengers; 828, the Fantastic Four’s; and 10005, the X-Men’s. Reed Richards and Victor von Doom build plasma cannons to push the worlds apart. Then Doom sabotages them.</p>
+      <h3>What real physics says</h3>
+      <div class="eq"><b>Falling together</b><code>v = √(2G(M₁+M₂) / (R₁+R₂))</code>Two Earths let go from rest still hit at about 11 km/s. Jupiter pulls things in at about 60.</div>
+      <div class="eq"><b>Roche limit</b><code>d ≈ 2.44 R (ρ_big / ρ_small)^⅓</code>Closer than this, tides beat a world’s own gravity. It is why Saturn has rings where a moon might be.</div>
+      <div class="eq"><b>Binding energy</b><code>U = ∫ G m(r) dm / r</code>What it takes to pull a world completely apart. Earth: about 2.4×10³² J. Jupiter: about 2.6×10³⁶ J.</div>
+      <div class="eq"><b>Momentum is conserved</b><code>Σ m v = constant</code>Collisions turn motion into heat, but the total of all the arrows never changes.</div>
+      <div class="eq"><b>Shock heating</b><code>ΔT ≈ ½ v² / c</code>Ice turns to vapor at a few km/s. Rock needs roughly 7 to 11.</div>
+      <div class="eq"><b>Newton’s second law</b><code>a = F / M</code>A cannon that shoves an Earth around barely tickles Jupiter, with 318 times the mass.</div>
+      <h3>Try this</h3>
+      <p>Set the approach speed to zero and let gravity do all the work.</p>
+      <p>Stop the action at impact and compare the energy with the binding energy.</p>
+      <p>Fire a dinosaur-killer at Earth (10⁻⁹ of its binding energy). Then try 1×.</p>
+      <p>Drop the Moon into Jupiter and look for the scar.</p>
       <h3>How honest is this?</h3>
-      <p>It is a flat, two-dimensional toy made of a few hundred particles per world. Masses, radii, layer structure, binding energies and atmosphere-loss estimates come from real data and published formulas. Temperatures, vapor and fragment shapes are approximations chosen to look right. Crusts are drawn much thicker than real ones, black-hole capture zones are enormously exaggerated, and giant planets are stiffer than the real thing. Sources are in <a href="RESEARCH.md">RESEARCH.md</a>.</p>
-      <p style="margin-top:10px;font-size:12px;color:var(--muted)">
-        <span class="kbd">Space</span> play/pause · <span class="kbd">R</span> reset · <span class="kbd">A</span> aim · <span class="kbd">F</span> freeze at impact · <span class="kbd">1</span>–<span class="kbd">0</span> scenarios · <span class="kbd">P</span> cannons · <span class="kbd">D</span> sabotage · <span class="kbd">B</span> core bomb · <span class="kbd">C</span> fit · <span class="kbd">H</span> controls · <span class="kbd">M</span> sound · <span class="kbd">Esc</span> put the weapon away
-      </p>
+      <p>It is a flat, two-dimensional toy made of a few hundred particles per world. Masses, sizes, layers, binding energies and air-loss estimates come from real data and published formulas. Temperatures, vapor and the shapes of fragments are approximations chosen to look right. Crusts are drawn much too thick, black holes are hugely enlarged, and the giants are stiffer than the real thing. Sources are in <a href="RESEARCH.md">RESEARCH.md</a>.</p>
+      <h3>Keys</h3>
+      <div class="keys">
+        <span><kbd>Space</kbd> launch, pause</span><span><kbd>R</kbd> rewind</span><span><kbd>A</kbd> aim by hand</span><span><kbd>F</kbd> stop at impact</span>
+        <span><kbd>1</kbd> to <kbd>0</kbd> scenes</span><span><kbd>.</kbd> one small step</span><span><kbd>P</kbd> cannons</span><span><kbd>D</kbd> sabotage</span><span><kbd>B</kbd> core bomb</span><span><kbd>C</kbd> see everything</span>
+        <span><kbd>H</kbd> close or open this</span><span><kbd>M</kbd> sound</span><span><kbd>Esc</kbd> put weapons away</span>
+      </div>
+      <p class="quiet" style="margin-top:14px">In the picture: drag an arrow’s tip to aim it, drag space to look around, scroll to zoom.</p>
+      </div>
     </div>
+  </aside>
+</main>
+
+<nav id="strip" aria-label="Controls">
+  <button id="bPlay">Launch</button>
+  <div><button id="bReset">Rewind</button><button id="bAim">Aim</button></div>
+  <div>
+    <div class="slide"><label for="sApproach">Launch speed</label><input type="range" id="sApproach" min="0" max="32" step="0.5"><span class="measure" id="vApproach"></span></div>
+    <div class="slide"><label for="sAngle">Off-center by</label><input type="range" id="sAngle" min="0" max="75" step="1"><span class="measure" id="vAngle"></span></div>
   </div>
-</div>
+  <div>
+    <div class="seg" id="times" role="group" aria-label="Speed of time"><button data-s="0.1">0.1×</button><button data-s="0.35">0.35×</button><button data-s="1">1×</button><button data-s="2.5">2.5×</button></div>
+    <button class="check" data-opt="freeze">Stop at impact</button>
+  </div>
+  <div class="nav" id="nav">
+    <button data-pane="worlds">Worlds</button><button data-pane="scenes">Scenes</button><button data-pane="rules">Rules</button>
+    <button data-pane="weapons">Weapons</button><button data-pane="physics">Physics</button><button data-pane="guide">Guide</button>
+  </div>
+  <div><button id="bSound"></button><a class="link" href="mobile.html">Phone version</a></div>
+</nav>
 
 <script src="shared/data.js"></script>
 <script src="shared/sim.js"></script>
-<script src="shared/render.js"></script>
+<script src="shared/gl.js"></script>
+<script src="shared/maps.js"></script>
+<script src="shared/ink.js"></script>
+<script src="shared/audio.js"></script>
 <script src="shared/app.js"></script>
 <script>
 (() => {
   'use strict';
-  const { U, BODIES, BODY_ORDER, PRESETS, SLOTS, MATERIALS, formatSci, formatNum } = Lab.data;
+  const { U, BODIES, BODY_ORDER, PRESETS, SLOTS, formatSci, formatNum } = Lab.data;
+  const { INK, PLATES } = Lab.ink;
   const $ = id => document.getElementById(id);
   const all = sel => [...document.querySelectorAll(sel)];
+  const BLACK = INK.black, MAGENTA = INK.magenta, FONT = '"Shantell Sans", "Comic Sans MS", sans-serif';
+  const picture = $('picture');
 
   const app = Lab.app.create({
-    canvas: $('gl'), overlay: $('overlay'),
-    insets: () => {
-      const panel = !$('sidebar').classList.contains('collapsed'), hud = app.opts.hud !== false;
-      return { left: panel ? 340 : 20, right: hud ? 310 : 20, top: 120, bottom: 110 };
+    canvas: $('gl'), overlay: $('overlay'), ink: true, letterbox: false,
+    size: () => [picture.clientWidth, picture.clientHeight],
+    insets: () => ({ left: 24, right: 24, top: 44, bottom: 30 }),
+    drawText(c, str, x, y, color, size = 15, align = 'center') {
+      c.font = `italic 800 ${size}px ${FONT}`;
+      c.textAlign = align; c.textBaseline = 'middle'; c.lineJoin = 'round';
+      c.lineWidth = 6; c.strokeStyle = BLACK; c.strokeText(str, x, y);
+      c.fillStyle = color; c.fillText(str, x, y);
+    },
+    skin: {
+      arrow: () => MAGENTA, outline: BLACK, arrowWidth: 5, value: MAGENTA, valueSize: 18, name: () => '#fff', nameSize: 16,
+      roche: 'rgba(255,63,158,0.6)', rocheHot: MAGENTA, rocheWidth: 1.8, handle: '#fff',
+      aim: INK.yellow, aimText: INK.yellow, hole: '#fff', sling: '#fff', slingFill: 'rgba(255,255,255,0.15)'
     }
   });
   if (!app) { $('nogl').style.display = 'grid'; return; }
-  const { sim, cfg, opts, state } = app;
-  opts.hud = true;
+  const { sim, cfg, opts, state, audio } = app;
+  Object.assign(opts, { grid: false, roche: false, ground: true });
   window.__lab = app;
 
-  let slot = 0;                 // world being edited in the Worlds tab
-  let bombTarget = 2;
-  let history = [];
-  let lastSimTime = -1;
-
-  /* ---------- worlds tab ---------- */
-  const thumb = t => app.renderer.thumbnail(t, 96);
-  function paintThumb(canvas, type) {
-    canvas.width = canvas.height = 96;
-    canvas.getContext('2d').drawImage(thumb(type), 0, 0);
+  // the lettering has no raised digits of its own, so 10³² becomes 10<sup>32</sup>
+  const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁻', DOWN = '₀₁₂₃₄₅₆₇₈₉';
+  const rich = s => String(s).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => `<sup>${[...m].map(c => '0123456789−'[UP.indexOf(c)]).join('')}</sup>`)
+    .replace(/[₀-₉]+/g, m => `<sub>${[...m].map(c => DOWN.indexOf(c)).join('')}</sub>`);
+  const put = (el, s) => { const h = rich(s); if (el.shown !== h) { el.innerHTML = h; el.shown = h; } };
+  // the same on a canvas, left-aligned
+  function letter(c, s, x, y, weight, size) {
+    for (const part of s.split(/([⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+)/)) {
+      const raised = UP.includes(part[0]);
+      c.font = `${weight} ${raised ? size * 0.68 : size}px ${FONT}`;
+      const txt = raised ? [...part].map(q => '0123456789−'[UP.indexOf(q)]).join('') : part;
+      c.fillText(txt, x, raised ? y - size * 0.34 : y);
+      x += c.measureText(txt).width;
+    }
   }
+  all('#guide code, #guide .eq, #guide p').forEach(el => { if (!el.querySelector('code, a, kbd')) el.innerHTML = rich(el.innerHTML); });
+  all('#guide .eq').forEach(el => el.childNodes.forEach(n => { if (n.nodeType === 3) { const s = document.createElement('span'); s.innerHTML = rich(n.data); n.replaceWith(s); } }));
 
-  const picker = $('picker');
+  let slot = 0, bombTarget = 2, history = [], lastSimTime = -1, onCover = true;
+  const ui = (clip, gain = 1) => audio.play(clip, { fixed: true, gain });
+
+  /* ---------- sliders paint their own fill ---------- */
+  const fill = el => el.style.setProperty('--at', `${(el.value - el.min) / (el.max - el.min) * 100}%`);
+  const setSlider = (el, v) => { el.value = v; fill(el); };
+  document.addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); });
+
+  /* ---------- drawer ---------- */
+  const TITLES = { worlds: 'Worlds', scenes: 'Scenes', rules: 'Rules', weapons: 'Weapons', physics: 'Physics', guide: 'Guide' };
+  let pane = null, lastPane = 'worlds';
+  function openPane(name) {
+    if (pane !== name) ui('ui-page');
+    pane = name;
+    if (name) lastPane = name;
+    $('page').classList.toggle('open', !!name);
+    all('.pane').forEach(p => p.classList.toggle('on', p.id === `p-${name}`));
+    all('#nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.pane === name));
+    if (name) $('dTitle').textContent = TITLES[name];
+    if (name !== 'weapons') { app.selectWeapon(null); state.slingMode = false; syncSling(); }
+    if (name === 'worlds') renderSlots();
+    if (name === 'physics') drawPhysics();
+  }
+  all('#nav button').forEach(b => b.onclick = () => openPane(pane === b.dataset.pane ? null : b.dataset.pane));
+  $('bClose').onclick = () => openPane(null);
+  new ResizeObserver(() => app.resize()).observe(picture);
+
+  /* ---------- worlds ---------- */
+  function portrait(canvas, type, size, turn) {
+    canvas.width = canvas.height = size;
+    canvas.getContext('2d').drawImage(app.renderer.thumbnail(type, size, turn), 0, 0);
+  }
+  const massText = m => m >= 10 ? `${m.toFixed(0)} Earths` : m >= 0.1 ? `${m.toFixed(2)} Earths` : `${m.toFixed(3)} Earths`;
   for (const key of BODY_ORDER) {
     const b = document.createElement('button');
-    b.className = 'pick'; b.dataset.type = key; b.title = BODIES[key].fact;
-    b.innerHTML = `<canvas></canvas><span>${BODIES[key].name}</span>`;
-    b.onclick = () => {
-      cfg.slots[slot] = { type: key, massScale: 1 };
-      cfg.aims = [null, null, null];
-      app.build(state.running);
-    };
-    picker.appendChild(b);
+    b.dataset.type = key;
+    b.innerHTML = `<canvas></canvas>${BODIES[key].name}`;
+    b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; rebuild(); };
+    $('picker').appendChild(b);
   }
-  for (const b of picker.children) paintThumb(b.querySelector('canvas'), b.dataset.type);
+  let pickerDrawn = false;
+  const rebuild = () => { leaveCover(); app.build(state.running); };
 
   function renderSlots() {
-    const box = $('slots');
-    box.innerHTML = '';
+    if (pane !== 'worlds') return;
+    if (!pickerDrawn) { pickerDrawn = true; for (const b of $('picker').children) portrait(b.firstChild, b.dataset.type, 108); }
+    $('slots').innerHTML = '';
     cfg.slots.forEach((s, i) => {
-      const def = BODIES[s.type], who = SLOTS[i], off = cfg.mode === 'double' && i === 2;
-      const role = off ? 'sits this one out' : (cfg.mode === 'staggered' && i === 2 ? 'arrives late' : who.sub);
-      const b = document.createElement('button');
-      b.className = 'slot' + (i === slot ? ' sel' : '') + (off ? ' off' : '');
-      b.style.setProperty('--c', who.accent);
-      b.innerHTML = `<canvas></canvas><div><b>${def.name}-${who.universe}</b><small>${role}${s.massScale !== 1 ? ` · ${s.massScale.toFixed(2)}× mass` : ''}</small></div><span class="tag" style="color:${who.accent}">${'ABC'[i]}</span>`;
-      paintThumb(b.querySelector('canvas'), s.type);
+      const out = cfg.mode === 'double' && i === 2, b = document.createElement('button');
+      b.className = out ? 'out' : '';
+      b.setAttribute('aria-pressed', i === slot);
+      b.innerHTML = `<canvas></canvas>${'ABC'[i]}: ${BODIES[s.type].name}<small>${out ? 'sitting out' : cfg.mode === 'staggered' && i === 2 ? 'arrives late' : `Universe ${SLOTS[i].universe}`}</small>`;
+      portrait(b.firstChild, s.type, 168, i);
       b.onclick = () => { slot = i; renderSlots(); };
-      box.appendChild(b);
+      $('slots').appendChild(b);
     });
     const s = cfg.slots[slot];
-    for (const b of picker.children) b.classList.toggle('on', b.dataset.type === s.type);
-    $('massLabel').innerHTML = `Mass of world ${'ABC'[slot]}`;
-    $('sMass').value = s.massScale;
-    $('sMass').style.setProperty('--c', SLOTS[slot].accent);
-    $('massVal').textContent = `${s.massScale.toFixed(2)}× · ${massText(BODIES[s.type].M * s.massScale)}`;
+    for (const b of $('picker').children) b.setAttribute('aria-pressed', b.dataset.type === s.type);
+    $('massName').textContent = `Mass of world ${'ABC'[slot]}`;
+    setSlider($('sMass'), s.massScale);
+    $('vMass').textContent = massText(BODIES[s.type].M * s.massScale);
     drawCutaway(s.type, s.massScale);
   }
-  const massText = m => m >= 10 ? `${m.toFixed(0)} M⊕` : m >= 0.1 ? `${m.toFixed(2)} M⊕` : `${m.toFixed(3)} M⊕`;
 
+  const LAYER = ['#8b9099', '#e08a55', null, '#a9dcef', '#f8e6c4', '#b7bac6', '#8a8078'];     // flat ink per material
   function drawCutaway(type, massScale) {
-    const def = BODIES[type];
-    const c = $('cutaway').getContext('2d'), W = 600, H = 340;
-    c.clearRect(0, 0, W, H);
-    const cx = 160, cy = 170, R = 150;
-    // outer surface portrait with a wedge cut away to show the layers
-    c.drawImage(app.renderer.thumbnail(type, 400), cx - R / (def.ringSystem ? 0.43 : 0.8), cy - R / (def.ringSystem ? 0.43 : 0.8), 2 * R / (def.ringSystem ? 0.43 : 0.8), 2 * R / (def.ringSystem ? 0.43 : 0.8));
-    const layers = def.layers;
+    const def = BODIES[type], c = $('cutaway').getContext('2d'), R = 158, cx = 172, cy = 190;
+    c.clearRect(0, 0, 736, 380);
+    const k = R / (def.ringSystem ? 0.43 : 0.8);
+    c.drawImage(app.renderer.thumbnail(type, 400), cx - k, cy - k, 2 * k, 2 * k);
+    const layers = def.layers, A0 = -Math.PI / 2, A1 = Math.PI * 0.2;
+    c.lineJoin = 'round';
     for (let i = layers.length - 1; i >= 0; i--) {
-      const m = MATERIALS[layers[i].mat];
       const r = R * Math.min(1, layers[i].to);
-      c.beginPath(); c.moveTo(cx, cy);
-      c.arc(cx, cy, r, -Math.PI * 0.5, Math.PI * 0.25);
-      c.closePath();
-      const g = c.createRadialGradient(cx, cy, 0, cx, cy, r);
-      const [a, b, d] = m.color;
-      g.addColorStop(0, `rgb(${Math.min(255, a + 40)},${Math.min(255, b + 40)},${Math.min(255, d + 40)})`);
-      g.addColorStop(1, `rgb(${a},${b},${d})`);
-      c.fillStyle = g; c.fill();
-      c.strokeStyle = 'rgba(5,8,16,0.8)'; c.lineWidth = 2; c.stroke();
+      c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, r, A0, A1); c.closePath();
+      c.fillStyle = LAYER[layers[i].mat] || PLATES[type][0]; c.fill();
+      c.strokeStyle = BLACK; c.lineWidth = i === layers.length - 1 ? 6 : 3.5; c.stroke();
     }
-    // labels, outermost first
-    const list = [...layers].reverse();
-    c.textBaseline = 'middle'; c.textAlign = 'left';
-    list.forEach((l, i) => {
-      const idx = layers.length - 1 - i;
-      const inner = idx > 0 ? layers[idx - 1].to : 0;
-      const rr = R * (inner + Math.min(1, l.to)) / 2;
-      const ang = -Math.PI * 0.28 + i * 0.22;
-      const px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr;
-      const ly = 50 + i * 100;
-      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(px, py); c.lineTo(318, ly); c.lineTo(330, ly); c.stroke();
-      c.fillStyle = '#fff'; c.beginPath(); c.arc(px, py, 3.5, 0, 7); c.fill();
-      c.font = '700 21px sans-serif';
-      const words = l.name.split(' ');
+    [...layers].reverse().forEach((l, i) => {
+      const idx = layers.length - 1 - i, inner = idx ? layers[idx - 1].to : 0;
+      const rr = R * (inner + Math.min(1, l.to)) / 2, ang = -Math.PI * 0.30 + i * 0.24;
+      const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr, ly = 58 + i * 122;
+      c.strokeStyle = c.fillStyle = BLACK; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(372, ly); c.lineTo(386, ly); c.stroke();
+      c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill();
+      c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = `700 28px ${FONT}`;
       const lines = [''];
-      for (const w of words) {
-        const t = (lines[lines.length - 1] + ' ' + w).trim();
-        if (c.measureText(t).width > 260 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t;
+      for (const w of l.name.split(' (')[0].split(' ')) {
+        const t = `${lines[lines.length - 1]} ${w}`.trim();
+        if (c.measureText(t).width > 330 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t;
       }
-      lines.forEach((t, k) => c.fillText(t, 338, ly - 10 + k * 22));
-      c.font = '17px sans-serif'; c.fillStyle = '#8ea2c7';
+      lines.forEach((t, n) => c.fillText(t, 396, ly - 12 + n * 31));
+      c.font = `500 26px ${FONT}`;
       const km = (Math.min(1, l.to) - inner) * def.radiusKm * Math.cbrt(massScale);
-      c.fillText(`~${Math.round(km).toLocaleString()} km · ~${l.rho.toLocaleString()} kg/m³`, 338, ly - 10 + lines.length * 22);
+      c.fillText(`about ${formatKm(km)} thick`, 396, ly - 12 + lines.length * 31);
     });
     $('insideTitle').textContent = `Inside ${def.name}`;
-    const kg = def.massKg * massScale, km = def.radiusKm * Math.cbrt(massScale);
-    const U0 = def.bindingJ * Math.pow(massScale, 5 / 3);
-    const facts = [
-      ['Mass', `${formatSci(kg)} kg`], ['Radius', `${Math.round(km).toLocaleString()} km`],
-      ['Density', `${def.density.toLocaleString()} kg/m³`], ['Escape speed', `${(def.escKms * Math.cbrt(massScale)).toFixed(1)} km/s`],
-      ['Binding energy', `${formatSci(U0)} J`], ['Surface gravity', `${(9.81 * def.M / def.R ** 2 * Math.cbrt(massScale)).toFixed(1)} m/s²`]
-    ];
-    $('facts').innerHTML = facts.map(([k, v]) => `<div><div class="k">${k}</div><div class="v" style="font-size:11.5px">${v}</div></div>`).join('');
-    $('factText').innerHTML = `${def.fact}<br><b style="color:#fda4af">In a crash:</b> ${def.breakup}${def.atmosphere ? `<br><b style="color:#bae6fd">Air:</b> ${def.atmosphere.note}.` : ''}`;
+    const facts = [['Mass', `${formatSci(def.massKg * massScale)} kg`], ['Radius', `${Math.round(def.radiusKm * Math.cbrt(massScale)).toLocaleString()} km`],
+      ['Escape speed', `${(def.escKms * Math.cbrt(massScale)).toFixed(1)} km/s`], ['Binding energy', `${formatSci(def.bindingJ * Math.pow(massScale, 5 / 3))} J`]];
+    $('facts').innerHTML = facts.map(([a, b]) => `<tr><td>${a}</td><td class="measure">${rich(b)}</td></tr>`).join('');
+    $('factText').textContent = `${def.fact} ${def.breakup}`;
   }
+  const formatKm = km => `${(km >= 1000 ? Math.round(km / 100) * 100 : Math.round(km / 5) * 5).toLocaleString()} km`;
 
-  function renderForecast() {
-    const f = state.forecast;
-    if (!f) return;
-    $('fcOutcome').textContent = f.outcome;
-    $('fcOutcome').className = 'big ' + (f.outcome === 'SHATTER' || f.outcome === 'SWALLOWED' ? 'hot' : f.outcome === 'MERGER' ? 'cool' : 'warn');
-    $('fcSpeed').textContent = `A vs B: ${f.vImp.toFixed(1)} km/s`;
-    $('fcDetail').innerHTML = `${f.detail}<br>Impact energy ≈ <b>${formatSci(f.energyJ)} J</b> = <b>${f.ratio >= 100 ? formatNum(f.ratio) : f.ratio.toFixed(1)}×</b> ${f.small.name}’s binding energy.`;
-  }
-
-  $('sMass').oninput = e => {
-    cfg.slots[slot].massScale = +e.target.value;
-    $('massVal').textContent = `${(+e.target.value).toFixed(2)}× · ${massText(BODIES[cfg.slots[slot].type].M * +e.target.value)}`;
-  };
-  $('sMass').onchange = () => app.build(state.running);
-  $('bEarths').onclick = () => {
-    cfg.slots = [0, 1, 2].map(() => ({ type: 'earth', massScale: 1 }));
-    cfg.aims = [null, null, null];
-    app.build(state.running);
-  };
-  all('#modeSeg button').forEach(b => b.onclick = () => {
+  $('sMass').oninput = e => { cfg.slots[slot].massScale = +e.target.value; $('vMass').textContent = massText(BODIES[cfg.slots[slot].type].M * +e.target.value); };
+  $('sMass').onchange = rebuild;
+  $('bEarths').onclick = () => { cfg.slots = [0, 1, 2].map(() => ({ type: 'earth', massScale: 1 })); cfg.aims = [null, null, null]; rebuild(); };
+  all('#modes button').forEach(b => b.onclick = () => {
     cfg.mode = b.dataset.mode;
     cfg.stagger = cfg.mode === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0;
     cfg.aims = [null, null, null];
-    app.build(true);
+    rebuild();
   });
-  $('bAim').onclick = $('bAim2').onclick = () => app.aimMode();
 
-  /* ---------- scenarios ---------- */
+  /* ---------- scenes ---------- */
   for (const p of PRESETS) {
     const b = document.createElement('button');
-    b.className = 'preset'; b.dataset.id = p.id;
-    b.innerHTML = `<div><b>${p.key ? `<span class="kbd">${p.key}</span> ` : ''}${p.name}</b><span class="t ${p.tagClass}">${p.tag}</span></div><p>${p.desc}</p>`;
-    b.onclick = () => app.loadPreset(p.id, true);
-    $(p.group === 'move' ? 'movePresets' : 'storyPresets').appendChild(b);
+    b.className = 'scene'; b.dataset.id = p.id;
+    b.innerHTML = `<i>${p.key}</i><b>${p.name}</b><p>${p.desc}</p>`;
+    b.onclick = () => scene(p.id);
+    $(p.group === 'move' ? 'moves' : 'stories').appendChild(b);
   }
+  const scene = id => { leaveCover(); app.loadPreset(id, true); };
 
-  /* ---------- variables ---------- */
-  const setup = [
-    ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`],
-    ['sAngle', 'angle', 'vAngle', v => `${v}° ${v === 0 ? '(head-on)' : v < 30 ? '(off-centre)' : v < 55 ? '(grazing)' : '(near miss)'}`],
-    ['sStagger', 'stagger', 'vStagger', v => `${v.toFixed(1)} R⊕`],
-    ['sDist', 'dist', 'vDist', v => `${v.toFixed(1)}`]
+  /* ---------- launch and rules ---------- */
+  const SET = [
+    ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`], ['sAngle', 'angle', 'vAngle', v => `${v}°`],
+    ['sStagger', 'stagger', 'vStagger', v => v ? `${v.toFixed(1)} radii` : 'on time'], ['sDist', 'dist', 'vDist', v => `${v.toFixed(1)} radii`]
   ];
-  const syncSliders = () => setup.forEach(([id, key, out, fmt]) => { $(id).value = cfg[key]; $(out).textContent = fmt(cfg[key]); });
-  setup.forEach(([id, key, out, fmt]) => {
-    $(id).oninput = e => {
-      cfg[key] = +e.target.value; $(out).textContent = fmt(cfg[key]);
-      app.updateForecast(); renderForecast();
-    };
-    $(id).onchange = () => { cfg.aims = [null, null, null]; app.build(state.running); };
+  const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = f(cfg[key]); });
+  SET.forEach(([id, key, out, f]) => {
+    $(id).oninput = e => { cfg[key] = +e.target.value; $(out).textContent = f(cfg[key]); app.updateForecast(); };
+    $(id).onchange = () => { cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
   });
-  const setG = v => { sim.settings.gravity = v; $('vGravity').textContent = `${v.toFixed(2)}×`; app.updateForecast(); renderForecast(); };
-  $('sGravity').oninput = e => setG(+e.target.value);
-  $('sElastic').oninput = e => {
-    const v = +e.target.value;
-    sim.settings.elasticity = v;
-    $('vElastic').textContent = `${v.toFixed(2)} (${v < 0.25 ? 'rocky' : v < 0.65 ? 'bouncy' : 'billiards'})`;
-  };
+  $('sGravity').oninput = e => { sim.settings.gravity = +e.target.value; $('vGravity').textContent = `${(+e.target.value).toFixed(2)}×`; app.updateForecast(); };
+  $('sElastic').oninput = e => { sim.settings.elasticity = +e.target.value; $('vElastic').textContent = (+e.target.value).toFixed(2); };
+  [$('sGravity'), $('sElastic')].forEach(fill);
 
-  function syncOpts() {
-    all('[data-opt]').forEach(c => c.classList.toggle('on', !!opts[c.dataset.opt]));
-    $('bFreeze').classList.toggle('on', opts.freeze);
-    $('hud').style.display = opts.hud ? 'flex' : 'none';
-  }
+  const syncOpts = () => all('[data-opt]').forEach(c => { c.setAttribute('role', 'checkbox'); c.setAttribute('aria-checked', !!opts[c.dataset.opt]); });
   const toggleOpt = k => { opts[k] = !opts[k]; if (k === 'freeze' && opts[k]) state.frozeThisRun = false; syncOpts(); };
   all('[data-opt]').forEach(c => c.onclick = () => toggleOpt(c.dataset.opt));
-  $('bFreeze').onclick = () => toggleOpt('freeze');
-
-  const syncCam = () => all('[data-cam]').forEach(p => p.classList.toggle('on', String(app.cam.follow) === p.dataset.cam));
-  all('[data-cam]').forEach(p => p.onclick = () => {
-    if (p.dataset.cam === 'com') app.fitView();
-    else app.follow(p.dataset.cam === 'free' ? 'free' : +p.dataset.cam);
-  });
+  const syncCam = () => all('#cams button').forEach(p => p.setAttribute('aria-pressed', String(app.cam.follow) === p.dataset.cam));
+  all('#cams button').forEach(p => p.onclick = () => p.dataset.cam === 'com' ? app.fitView() : app.follow(p.dataset.cam === 'free' ? 'free' : 0));
+  const syncTime = () => all('#times button').forEach(q => q.setAttribute('aria-pressed', +q.dataset.s === state.timeScale));
+  all('#times button').forEach(b => b.onclick = () => { state.timeScale = +b.dataset.s; syncTime(); });
 
   /* ---------- weapons ---------- */
-  let weaponChoice = 'impactor';
+  let weapon = 'impactor';
   function renderWeapon() {
-    const w = app.WEAPONS[weaponChoice], s = $('sPower');
-    s.min = w.min; s.max = w.max; s.step = w.step;
-    s.value = state.weapon.power[weaponChoice];
-    const r = app.weaponReadout(weaponChoice);
-    $('wName').textContent = `${w.icon} ${w.name}`;
-    $('wTitle').textContent = r.title;
-    $('wLines').innerHTML = r.lines.join('<br>');
-    all('#weaponSeg button').forEach(b => b.classList.toggle('on', b.dataset.w === weaponChoice));
-    const armed = state.weapon.type === weaponChoice;
-    $('bArm').classList.toggle('on', armed);
-    $('bArm').textContent = armed ? 'ARMED — click a planet (Esc to stop)' : 'Arm — then click a planet';
+    const w = app.WEAPONS[weapon], s = $('sPower'), r = app.weaponReadout(weapon), armed = state.weapon.type === weapon;
+    s.min = w.min; s.max = w.max; s.step = w.step; setSlider(s, state.weapon.power[weapon]);
+    $('powerName').textContent = weapon === 'blackhole' ? 'Mass' : 'Energy';
+    put($('wTitle'), r.title.replace('· ', 'or ').replace(/(× \w+) binding/, '$1’s binding energy'));
+    $('wLines').innerHTML = rich(r.lines.join('.<br>').replace(/\.\./g, '.'));
+    all('#weapons button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === weapon));
+    $('bArm').setAttribute('aria-pressed', armed);
+    $('bArm').textContent = armed ? 'Click a planet to fire (Esc to stop)' : 'Take aim, then click a planet';
   }
-  all('#weaponSeg button').forEach(b => b.onclick = () => {
-    weaponChoice = b.dataset.w;
-    if (state.weapon.type) app.selectWeapon(weaponChoice);
-    renderWeapon();
-  });
-  $('sPower').oninput = e => { state.weapon.power[weaponChoice] = +e.target.value; renderWeapon(); };
-  $('bArm').onclick = () => app.selectWeapon(state.weapon.type === weaponChoice ? null : weaponChoice);
+  all('#weapons button').forEach(b => b.onclick = () => { weapon = b.dataset.w; if (state.weapon.type) app.selectWeapon(weapon); renderWeapon(); });
+  $('sPower').oninput = e => { state.weapon.power[weapon] = +e.target.value; renderWeapon(); };
+  $('bArm').onclick = () => { leaveCover(true); app.selectWeapon(state.weapon.type === weapon ? null : weapon); };
   app.on('weapon', () => { renderWeapon(); syncSling(); });
-
-  $('bPlasma').onclick = () => app.cannons();
-  $('bDoom').onclick = () => app.doom();
-  all('#powerPills .pill').forEach(p => p.onclick = () => {
-    sim.plasma.power = +p.dataset.power;
-    all('#powerPills .pill').forEach(q => q.classList.toggle('on', q === p));
-  });
+  $('bPlasma').onclick = () => { leaveCover(true); app.cannons(); };
+  $('bDoom').onclick = () => { leaveCover(true); app.doom(); };
+  const syncPower = () => all('#powers button').forEach(q => q.setAttribute('aria-pressed', +q.dataset.power === sim.plasma.power));
+  all('#powers button').forEach(p => p.onclick = () => { sim.plasma.power = +p.dataset.power; syncPower(); });
   function renderBomb() {
     const list = sim.bodies.slice(0, 3);
     if (bombTarget >= list.length) bombTarget = list.length - 1;
-    $('bombPills').innerHTML = '';
+    $('bombs').innerHTML = '';
     list.forEach((b, i) => {
       const p = document.createElement('button');
-      p.className = 'pill' + (i === bombTarget ? ' on' : '');
-      p.textContent = `${'ABC'[i]} ${b.def.name}`;
+      p.setAttribute('aria-pressed', i === bombTarget);
+      p.textContent = `${'ABC'[i]}: ${b.def.name}`;
       p.onclick = () => { bombTarget = i; renderBomb(); };
-      $('bombPills').appendChild(p);
+      $('bombs').appendChild(p);
     });
     const b = list[bombTarget];
-    if (b) {
-      const u = b.def.bindingJ * Math.pow(b.massScale, 5 / 3);
-      $('bombHint').textContent = `Just matching ${b.def.name}’s binding energy (${formatSci(u)} J) takes ${formatSci(u / (2 * U.C * U.C))} kg of antimatter.`;
-    }
+    if (b) { const u = b.def.bindingJ * Math.pow(b.massScale, 5 / 3); put($('bombHint'), `Taking ${b.def.name} apart needs ${formatSci(u)} J, or ${formatSci(u / (2 * U.C * U.C))} kg of antimatter.`); }
   }
-  $('bBomb').onclick = () => app.bomb(bombTarget);
-
-  for (const key of BODY_ORDER) $('spawnType').add(new Option(`${BODIES[key].name} (${massText(BODIES[key].M)})`, key, key === 'earth', key === 'earth'));
+  $('bBomb').onclick = () => { leaveCover(true); app.bomb(bombTarget); };
+  for (const key of BODY_ORDER) $('spawnType').add(new Option(`${BODIES[key].name}, ${massText(BODIES[key].M)}`, key, key === 'earth', key === 'earth'));
   $('spawnType').onchange = e => { state.spawnType = e.target.value; };
   function syncSling() {
-    $('bSling').classList.toggle('on', state.slingMode);
-    $('bSling').textContent = state.slingMode ? 'SLING ON — drag in space' : 'Drag in space to launch it';
+    $('bSling').setAttribute('aria-pressed', state.slingMode);
+    $('bSling').textContent = state.slingMode ? 'Pull back in the picture, then let go' : 'Drag in the picture to throw it';
   }
-  $('bSling').onclick = () => {
-    state.slingMode = !state.slingMode;
-    if (state.slingMode) app.selectWeapon(null);
-    syncSling();
-  };
+  $('bSling').onclick = () => { leaveCover(true); const on = !state.slingMode; if (on) app.selectWeapon(null); state.slingMode = on; syncSling(); };
 
-  /* ---------- dock and top bar ---------- */
-  $('bPlay').onclick = () => { $('study').classList.remove('show'); app.toggle(); };
-  $('bStep').onclick = () => app.step();
-  $('bReset').onclick = () => app.reset();
-  $('bFit').onclick = () => app.fitView();
-  all('#speeds button').forEach(b => b.onclick = () => {
-    state.timeScale = +b.dataset.s;
-    all('#speeds button').forEach(q => q.classList.toggle('on', q === b));
-  });
-  const syncPlay = () => { $('bPlay').textContent = state.running ? '⏸ Pause' : (sim.time > 0 ? '▶ Resume' : '▶ Launch'); };
-  app.on('running', run => { if (run) $('study').classList.remove('show'); syncPlay(); });
+  /* ---------- the strip ---------- */
+  function play() {
+    ui('ui-stamp');
+    if (onCover) { leaveCover(); app.build(true); return; }
+    app.toggle();
+  }
+  $('bPlay').onclick = play;
+  $('bReset').onclick = () => { leaveCover(); app.reset(); };
+  $('bAim').onclick = () => { leaveCover(); app.aimMode(); };
+  const syncPlay = () => { $('bPlay').textContent = state.running ? 'Pause' : !onCover && sim.time > 0 ? 'Go on' : 'Launch'; };
+  app.on('running', run => { if (run) $('stopped').classList.remove('on'); syncPlay(); });
+  const syncSound = () => { $('bSound').textContent = audio.enabled ? 'Sound on' : 'Sound off'; $('bSound').setAttribute('aria-pressed', audio.enabled); };
+  const sound = () => { audio.toggle(); syncSound(); };
+  $('bSound').onclick = sound;
+  syncSound(); syncTime(); syncPower(); syncOpts();
 
-  $('bPanel').onclick = () => $('sidebar').classList.toggle('collapsed');
-  const sound = () => { const on = app.audio.toggle(); $('bAudio').textContent = on ? '🔊' : '🔇'; $('bAudio').classList.toggle('on', on); };
-  $('bAudio').onclick = sound;
-  $('bGuide').onclick = () => $('guide').classList.add('open');
-  $('bCloseGuide').onclick = () => $('guide').classList.remove('open');
-  $('guide').onclick = e => { if (e.target === $('guide')) $('guide').classList.remove('open'); };
-  all('.tab').forEach(t => t.onclick = () => {
-    all('.tab').forEach(q => q.classList.toggle('active', q === t));
-    all('.pane').forEach(p => p.classList.toggle('active', p.id === `pane-${t.dataset.tab}`));
+  const QUIET = '#bPlay, #nav button, #bClose, #bArm, #bPlasma, #bDoom, #bBomb';
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (!b.matches(QUIET)) ui(b.classList.contains('check') ? 'ui-slide' : 'ui-tap', 0.8);
+    if (e.detail > 0) b.blur();
   });
 
   window.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key.toLowerCase();
-    const preset = PRESETS.find(p => p.key === e.key);
-    if (e.code === 'Space') { e.preventDefault(); $('study').classList.remove('show'); app.toggle(); }
-    else if (preset) app.loadPreset(preset.id, true);
-    else if (k === 'r') app.reset();
-    else if (k === 'a') app.aimMode();
+    if (e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const onSlider = e.target.type === 'range', onButton = e.target.tagName === 'BUTTON' || e.target.tagName === 'A';
+    const k = e.key.toLowerCase(), preset = PRESETS.find(p => p.key === e.key);
+    if (e.code === 'Space') { if (onButton) return; e.preventDefault(); play(); }
+    else if (onSlider && /^(arrow|home|end|page)/.test(k)) return;
+    else if (preset) scene(preset.id);
+    else if (k === 'r') { leaveCover(); app.reset(); }
+    else if (k === 'a') { leaveCover(); app.aimMode(); }
     else if (k === 'f') toggleOpt('freeze');
-    else if (k === 'p') app.cannons();
-    else if (k === 'd') app.doom();
-    else if (k === 'b') app.bomb(bombTarget);
+    else if (k === '.') { leaveCover(true); app.step(); }
+    else if (k === 'p') { leaveCover(true); app.cannons(); }
+    else if (k === 'd') { leaveCover(true); app.doom(); }
+    else if (k === 'b') { leaveCover(true); app.bomb(bombTarget); }
     else if (k === 'c') app.fitView();
-    else if (k === 'h') $('sidebar').classList.toggle('collapsed');
+    else if (k === 'h') openPane(pane ? null : lastPane);
     else if (k === 'm') sound();
     else if (e.key === 'Escape') {
-      $('guide').classList.remove('open'); $('study').classList.remove('show');
-      app.selectWeapon(null); state.slingMode = false; syncSling();
+      if (state.weapon.type || state.slingMode) { app.selectWeapon(null); state.slingMode = false; syncSling(); }
+      else if (pane) openPane(null);
     }
-    // a focused button would otherwise "click" again on the next Space
-    if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
   });
-  document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.detail > 0) b.blur(); });
 
-  /* ---------- banner and freeze card ---------- */
-  let bannerTimer = null;
-  app.on('banner', ({ title, sub, tone }) => {
-    const el = $('banner');
-    el.querySelector('b').textContent = title;
-    el.querySelector('span').textContent = sub || '';
-    el.className = `banner glass show ${tone}`;
-    clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => el.classList.remove('show'), 4200);
-  });
-  app.on('freeze', info => {
-    $('studyTitle').textContent = info.title;
-    $('studyTable').innerHTML = info.rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
-    $('studyNote').textContent = info.note || '';
-    $('study').classList.add('show');
-  });
-  $('bResume').onclick = () => { $('study').classList.remove('show'); app.resumeSlow(); };
-  $('bLook').onclick = () => $('study').classList.remove('show');
+  /* ---------- captions ---------- */
+  let storyTimer = null;
+  const sentence = s => {                       // the game speaks in capitals; the comic does not shout
+    if (s !== s.toUpperCase()) return s;
+    let t = s.toLowerCase();
+    for (const w of [...BODY_ORDER, 'roche', 'doom', 'x']) t = t.replace(new RegExp(`\\b${w}\\b`, 'g'), m => m[0].toUpperCase() + m.slice(1));
+    return t[0].toUpperCase() + t.slice(1).replace(/: ([a-z])/g, (m, a) => `: ${a.toUpperCase()}`);
+  };
+  function caption(title, sub, seconds = 5) {
+    $('story').querySelector('b').textContent = sentence(title);
+    $('story').querySelector('span').innerHTML = rich(sub || '');
+    $('story').classList.add('show');
+    clearTimeout(storyTimer);
+    storyTimer = setTimeout(() => $('story').classList.remove('show'), seconds * 1000);
+  }
+  app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });
+  app.on('freeze', () => { $('story').classList.remove('show'); $('stopped').classList.add('on'); openPane('physics'); $('p-physics').scrollTop = 0; });
+  $('bResume').onclick = () => app.resumeSlow();
 
-  /* ---------- world list ---------- */
-  function renderWorldRows() {
-    $('worldRows').innerHTML = '';
-    for (const b of sim.bodies) {
-      const row = document.createElement('button');
-      row.className = 'prow'; row.dataset.id = b.id;
-      row.innerHTML = `<span><i class="dot" style="background:${b.accent};box-shadow:0 0 8px ${b.accent}"></i>${b.name}</span><span></span>`;
-      row.onclick = () => app.follow(b.id);
-      $('worldRows').appendChild(row);
-    }
-    $('momRows').innerHTML = sim.bodies.map(b => `<div class="mrow"><i class="dot" style="background:${b.accent}"></i><span>${b.name}</span><span></span></div>`).join('');
+  /* ---------- the cover: a real collision, stopped at its best moment ---------- */
+  function showCover() {
+    Object.assign(cfg, { mode: 'double', approach: 5, angle: 11, dist: 3 });
+    app.build(false);
+    for (let i = 0; i < 900 && !sim.events.some(e => e.type === 'contact'); i++) sim.step(0.01);
+    for (let i = 0; i < 9; i++) sim.step(0.01);
+    sim.events.length = 0;
+    opts.vectors = opts.labels = opts.trails = false;
+    Object.assign(app.cam, { auto: false, follow: 'free' });
+    const [a, b] = sim.bodies, dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy);
+    app.fx.burst({ x: (a.cx + b.cx) / 2, y: (a.cy + b.cy) / 2, ax: -dy / d, ay: dx / d, width: 0.92, reach: 7, seed: 12, life: 9, hold: 9 });
+    Object.assign(cfg, { mode: 'triple', approach: 4.5, angle: 0, dist: 7.2 });
+    syncSliders();
+    frameCover();
+  }
+  function frameCover() {
+    if (!onCover || !sim.bodies.length) return;
+    const [w, h] = [picture.clientWidth, picture.clientHeight], z = Math.min(w / 5.4, h / 2.75), [a, b] = sim.bodies;
+    app.cam.zoom = app.cam.tz = z;
+    app.cam.x = (a.cx + b.cx) / 2 - w * 0.10 / z; app.cam.y = (a.cy + b.cy) / 2 - h * 0.07 / z;
+  }
+  function leaveCover(rebuildNow) {
+    if (!onCover) return;
+    onCover = false;
+    picture.classList.remove('cover');
+    $('story').classList.remove('show');
+    opts.vectors = opts.labels = opts.trails = true;
+    syncOpts(); syncSliders();
+    if (rebuildNow) app.build(false);
   }
 
   app.on('loaded', () => {
-    renderSlots(); renderForecast(); syncSliders(); renderBomb(); renderWorldRows(); renderWeapon(); syncCam(); syncPlay();
-    all('.preset').forEach(b => b.classList.toggle('on', b.dataset.id === cfg.preset));
-    all('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === cfg.mode));
+    renderSlots(); syncSliders(); renderBomb(); renderWeapon(); syncCam(); syncPlay();
+    all('.scene').forEach(b => b.setAttribute('aria-pressed', !onCover && b.dataset.id === cfg.preset));
+    all('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === cfg.mode));
     history = []; lastSimTime = -1;
-    $('study').classList.remove('show');
-    const names = sim.bodies.map(b => b.name).join(' · ');
-    $('brandSub').textContent = names;
-    $('brandSub').title = names;
+    $('stopped').classList.remove('on');
+    $('worldRows').innerHTML = '';
+    for (const b of sim.bodies) {
+      const row = document.createElement('button');
+      row.innerHTML = `<span>${b.name}</span><span></span>`;
+      row.onclick = () => app.follow(b.id);
+      $('worldRows').appendChild(row);
+    }
   });
+  let hitTime = 0;
+  app.on('contact', () => { if (!hitTime) hitTime = sim.time; });
+  app.on('loaded', () => { hitTime = 0; });
   app.on('camera', syncCam);
   app.on('opts', syncOpts);
-  app.on('tap', b => { app.follow(b.id); if (b.slot >= 0) { slot = b.slot; renderSlots(); } });
+  app.on('tap', b => { if (onCover) return; app.follow(b.id); if (b.slot >= 0) { slot = b.slot; renderSlots(); } });
 
-  /* ---------- live read-outs ---------- */
-  const clock = t => {
-    const s = Math.floor(t * U.T0_SEC);
-    return [s / 3600, s % 3600 / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':');
-  };
-  function phase() {
-    if (sim.time === 0) return [state.running ? 'APPROACH' : 'READY', 'cool'];
-    if (sim.impacted) {
-      const intact = sim.bodies.reduce((a, b) => a + b.intact, 0) / sim.bodies.length;
-      if (intact < 0.4) return ['ANNIHILATION', 'hot'];
-      return sim.minGap < 0.3 ? ['IMPACT', 'hot'] : ['AFTERMATH', 'warn'];
-    }
-    if (sim.rocheBreached) return ['ROCHE BREACH', 'hot'];
-    if (sim.rocheRatio < 1.8) return ['TIDAL STRESS', 'warn'];
-    return ['APPROACH', 'cool'];
-  }
-  const set = (id, text, cls) => { const el = $(id); el.textContent = text; if (cls !== undefined) el.className = `v ${cls}`; };
-
+  /* ---------- live numbers ---------- */
   app.on('ui', () => {
-    set('tClock', clock(sim.time));
-    set('tSpeed', `${sim.peakSpeedKms.toFixed(1)} km/s`);
-    const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast ? state.forecast.ratio : 0);
-    $('tBindK').textContent = sim.impact ? 'Impact ÷ binding' : 'Forecast ÷ binding';
-    set('tBind', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 3 ? 'hot' : ratio > 0.8 ? 'warn' : 'cool');
-    const T = sim.peakTemp;
-    set('tTemp', `${T >= 39000 ? '≥ ' : ''}${Math.round(T).toLocaleString()} K`, T > 5000 ? 'hot' : T > 900 ? 'warn' : '');
-    const chicx = sim.heat * U.E0_J / U.CHICXULUB_J;
-    set('tChicx', chicx < 1 ? '0' : formatNum(chicx));
-    const [p, cls] = phase();
-    set('tPhase', p, cls);
-
-    const r = app.readouts();
-    [...$('momRows').children].forEach((row, i) => {
-      const b = r.bodies[i];
-      if (b) row.lastElementChild.textContent = b.body.absorbed ? 'absorbed' : `${formatSci(b.p)} · ${b.speed.toFixed(1)} km/s`;
-    });
-    $('momTotal').textContent = r.total === 0 ? '≈ 0' : formatSci(r.total);
-    $('momNote').textContent = r.delivered > 0
-      ? `Cannons, weapons or new arrivals have added ${formatSci(r.delivered)}. Take that away and the total is exactly what you started with.`
-      : `Added up one by one the pieces have ${formatSci(r.sumOfSizes)}, but they point different ways and cancel.`;
-
-    // energy history only grows while time is moving
+    if (onCover) return;
+    const kms = sim.impact ? sim.impact.vKms : Math.max(0, ...pairs().map(p => p.closing)) * U.V0_KMS;
+    $('speedWhat').textContent = sim.impact ? 'They hit at' : 'Closing at';
+    $('speedNow').textContent = `${kms.toFixed(1)} km/s`;
     if (sim.time !== lastSimTime) {
       lastSimTime = sim.time;
+      const r = app.readouts();
       history.push({ ke: r.keJ, pe: r.peJ, q: r.heatJ });
-      if (history.length > 220) history.shift();
+      if (history.length > 240) history = history.filter((_, i) => i % 2 === 0);
     }
-    drawEnergy();
-
-    for (const row of $('worldRows').children) {
-      const b = sim.bodies[+row.dataset.id];
-      if (!b) continue;
-      const txt = b.absorbed ? 'SWALLOWED' : b.destroyed ? 'DESTROYED' : `${Math.round(b.intact * 100)}% intact${b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? ` · ${Math.round(b.atm * 100)}% air` : ''}`;
-      row.lastElementChild.textContent = txt;
-      row.lastElementChild.style.color = b.absorbed || b.destroyed ? '#f43f5e' : b.intact < 0.6 ? '#fb923c' : '';
-      row.classList.toggle('on', app.cam.follow === b.id);
-    }
-    const f = sim.fate();
-    let verdict = 'READY TO LAUNCH';
-    if (!sim.impacted) verdict = sim.time === 0 ? 'READY TO LAUNCH' : sim.rocheBreached ? 'TIDAL STRIPPING' : 'INCURSION IN PROGRESS';
-    else if (sim.bodies.some(b => b.absorbed)) verdict = 'GIANT ATE A WORLD';
-    else if (f.escaped >= 65) verdict = 'SCATTERED TO SPACE';
-    else if (f.merged >= 52 && f.orbit >= 15) verdict = 'BATTLEWORLD + DEBRIS RING';
-    else if (f.merged >= 60) verdict = 'MERGED INTO ONE WORLD';
-    else if (f.orbit >= 38) verdict = 'MOON-FORMING DISK';
-    else verdict = 'MULTI-BODY WRECKAGE';
-    $('fateText').textContent = verdict;
-    $('fateMass').textContent = sim.impacted ? `${massText(f.core)} core` : massText(f.total);
-    $('barM').style.width = `${f.merged}%`; $('barO').style.width = `${f.orbit}%`; $('barE').style.width = `${f.escaped}%`;
-    $('pM').textContent = `${f.merged}%`; $('pO').textContent = `${f.orbit}%`; $('pE').textContent = `${f.escaped}%`;
-
-    drawSky();
+    if (pane === 'physics') drawPhysics();
+    drawGround();
   });
+  function pairs() {
+    const live = sim.bodies.filter(b => !b.destroyed && !b.absorbed), out = [];
+    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1;
+      out.push({ closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
+    }
+    return out;
+  }
+
+  const OUTCOME = { MERGER: 'They merge', SHATTER: 'They shatter', SWALLOWED: 'One swallows the other' };
+  function drawPhysics() {
+    const f = state.forecast, hit = sim.impact;
+    $('impactTitle').textContent = hit ? 'The first impact' : 'What will happen: A meets B';
+    const rows = hit ? [
+      ['Speed', `${hit.vKms.toFixed(1)} km/s`], ['Compared with escape speed', `${hit.vOverVesc.toFixed(2)}×`], ['Off head-on by', `${Math.round(Math.asin(Math.min(1, hit.impact)) * 180 / Math.PI)}°`],
+      ['Energy', `${formatSci(hit.energyJ)} J`], [`To take ${hit.small.def.name} apart you need`, `${formatSci(hit.energyJ / hit.bindingRatio)} J`], ['So this is', `${times(hit.bindingRatio)} enough`]
+    ] : f ? [['Speed at impact', `${f.vImp.toFixed(1)} km/s`], ['Energy', `${formatSci(f.energyJ)} J`], [`Needed to take ${f.small.name} apart`, `${formatSci(f.energyJ / f.ratio)} J`], ['So this is', `${times(f.ratio)} enough`]] : [];
+    $('impactText').textContent = hit ? '' : f ? `${OUTCOME[f.outcome] ? OUTCOME[f.outcome] + '. ' : sentence(f.outcome) + '. '}${f.detail}` : '';
+    $('impactTable').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td class="measure">${rich(b)}</td></tr>`).join('');
+
+    const r = app.readouts();
+    drawMomentum(r);
+    drawEnergy();
+    $('fate').hidden = !(hit && sim.time - hitTime > 1.5);
+    const m = sim.fate();
+    $('fMerged').style.width = `${m.merged}%`; $('fOrbit').style.width = `${m.orbit}%`;
+    $('pM').textContent = `${m.merged}%`; $('pO').textContent = `${m.orbit}%`; $('pE').textContent = `${m.escaped}%`;
+    $('fateText').textContent = sim.bodies.some(b => b.absorbed) ? 'A giant has eaten a world.' : m.escaped >= 65 ? 'Most of it is scattered into space.' :
+      m.merged >= 52 && m.orbit >= 15 ? 'One new world, with a ring of debris.' : m.merged >= 60 ? 'They are becoming one world.' :
+      m.orbit >= 38 ? 'A disk like the one that made our Moon.' : 'Wreckage in several pieces.';
+    [...$('worldRows').children].forEach((row, i) => {
+      const b = sim.bodies[i];
+      if (!b) return;
+      const air = b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? `, ${Math.round(b.atm * 100)}% of its air` : '';
+      row.lastElementChild.textContent = b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : `${Math.round(b.intact * 100)}% whole${air}`;
+      row.setAttribute('aria-pressed', app.cam.follow === b.id);
+    });
+  }
+  const times = v => `${v >= 100 ? formatNum(v) : v >= 0.1 ? v.toFixed(1) : formatSci(v, 1)}×`;
+
+  function arrow(c, x0, y0, x1, y1, w) {
+    const a = Math.atan2(y1 - y0, x1 - x0), L = Math.hypot(x1 - x0, y1 - y0), h = Math.min(L * 0.6, 12 + w * 1.7);
+    c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1 - Math.cos(a) * h * 0.8, y1 - Math.sin(a) * h * 0.8); c.stroke();
+    c.beginPath(); c.moveTo(x1, y1);
+    for (const s of [-1, 1]) c.lineTo(x1 - Math.cos(a + s * 0.45) * h, y1 - Math.sin(a + s * 0.45) * h);
+    c.closePath(); c.fill();
+  }
+  // worlds' momenta laid tip to tail, so the gap from start to end is the total
+  function drawMomentum(r) {
+    const c = $('momentum').getContext('2d'), W = 736, H = 400;
+    c.clearRect(0, 0, W, H);
+    const list = r.bodies.filter(b => !b.body.absorbed), pts = [[0, 0]];
+    for (const b of list) pts.push([pts[pts.length - 1][0] + b.px, pts[pts.length - 1][1] + b.py]);
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), flat = Math.max(w, h, 1) * 0.12 > h;
+    const k = Math.min((W - 190) / (w || 1), (H - 150) / (h || 1), 520 / Math.max(w, h, 1));
+    const lift = flat ? 62 : 0;            // head-on: fan the arrows out so they do not overlap
+    const at = (p, i) => [W / 2 + (p[0] - (Math.max(...xs) + Math.min(...xs)) / 2) * k, H / 2 + 22 + (p[1] - (Math.max(...ys) + Math.min(...ys)) / 2) * k + (i - (list.length - 1) / 2) * lift];
+    c.strokeStyle = c.fillStyle = MAGENTA; c.lineJoin = 'miter';
+    list.forEach((b, i) => {
+      const [x0, y0] = at(pts[i], i), [x1, y1] = at(pts[i + 1], i);
+      if (Math.hypot(x1 - x0, y1 - y0) > 4) arrow(c, x0, y0, x1, y1, 7);
+      const a = Math.atan2(y1 - y0, x1 - x0);
+      c.save(); c.fillStyle = BLACK; c.font = `800 30px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('ABCDEFGHIJ'[b.body.id] || '+', (x0 + x1) / 2 + Math.sin(a) * 28, (y0 + y1) / 2 - Math.cos(a) * 28); c.restore();
+    });
+    c.fillStyle = BLACK; c.font = `700 26px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('Total', 16, 12);
+    c.fillStyle = MAGENTA; letter(c, r.total === 0 ? 'zero: they cancel out' : `${formatSci(r.total)} kg·m/s`, 92, 10, 800, 30);
+    put($('momNote'), r.delivered > 0 ? `Weapons, cannons or new arrivals brought in ${formatSci(r.delivered)} kg·m/s. Without that, the total has not changed.`
+      : `Ignore direction and the sizes add up to ${formatSci(r.sumOfSizes)} kg·m/s. Direction is what makes them cancel.`);
+  }
 
   function drawEnergy() {
-    const c = $('energy').getContext('2d'), w = 584, h = 180;
-    c.fillStyle = '#070b16'; c.fillRect(0, 0, w, h);
-    c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 2;
-    for (let y = 45; y < h; y += 45) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+    const c = $('energy').getContext('2d'), W = 736, H = 330, R = W - 176;
+    c.clearRect(0, 0, W, H);
     if (!history.length) return;
     let max = 1;
     for (const p of history) max = Math.max(max, p.ke, p.pe, p.q);
-    for (const [key, color] of [['pe', '#a78bfa'], ['ke', '#38bdf8'], ['q', '#fb923c']]) {
+    const y = v => H - 22 - v / (max * 1.05) * (H - 48), last = history[history.length - 1];
+    c.strokeStyle = MAGENTA; c.lineJoin = 'round';
+    const labels = [];
+    for (const [key, name, width, dash] of [['pe', 'Gravity', 4, [3, 9]], ['ke', 'Motion', 5, [18, 10]], ['q', 'Heat', 9, []]]) {
       c.beginPath();
-      history.forEach((p, i) => {
-        const x = i / Math.max(1, history.length - 1) * w, y = h - 10 - p[key] / (max * 1.12) * (h - 18);
-        i ? c.lineTo(x, y) : c.moveTo(x, y);
-      });
-      c.strokeStyle = color; c.lineWidth = 3.5; c.stroke();
+      history.forEach((p, i) => { const x = 14 + i / Math.max(1, history.length - 1) * (R - 14); i ? c.lineTo(x, y(p[key])) : c.moveTo(x, y(p[key])); });
+      c.lineWidth = width; c.setLineDash(dash); c.stroke(); c.setLineDash([]);
+      labels.push({ name, v: last[key], at: y(last[key]) });
     }
-    const last = history[history.length - 1];
-    $('legKE').textContent = formatSci(last.ke, 1);
-    $('legPE').textContent = formatSci(last.pe, 1);
-    $('legQ').textContent = formatSci(last.q, 1);
+    labels.sort((a, b) => a.at - b.at);
+    labels.forEach((l, i) => { l.at = Math.max(l.at, i ? labels[i - 1].at + 62 : 34); });
+    for (let i = 2, floor = H - 40; i >= 0; i--, floor = labels[i + 1].at - 62) labels[i].at = Math.min(labels[i].at, floor);
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    for (const l of labels) {
+      c.fillStyle = BLACK; c.font = `700 25px ${FONT}`; c.fillText(l.name, R + 16, l.at - 13);
+      c.fillStyle = MAGENTA; letter(c, `${formatSci(l.v, 1)} J`, R + 16, l.at + 15, 800, 25);
+    }
   }
 
-  /* ---------- what it looks like from world A ---------- */
-  const skyline = [[16, 44], [44, 68], [68, 36], [96, 96], [124, 52], [152, 112], [184, 64], [212, 132], [240, 84], [272, 152], [300, 76], [328, 104], [356, 56], [388, 92], [420, 120], [448, 60], [480, 80], [508, 48], [536, 60]];
-  const motes = Array.from({ length: 30 }, () => ({ x: Math.random() * 584, y: 200 + Math.random() * 60, s: 3 + Math.random() * 5, v: 0.8 + Math.random() * 2.4 }));
-  function drawSky() {
-    const me = sim.bodies[0];
-    if (!me || !opts.hud) return;
-    const c = $('sky').getContext('2d'), w = 584, h = 270;
-    const def = me.def;
-    let pull = 0, gap = Infinity, widest = 0;
+  /* ---------- meanwhile, on the ground ---------- */
+  const skyline = [[0, 46], [40, 82], [78, 58], [112, 128], [150, 70], [186, 150], [226, 92], [262, 176], [300, 108], [340, 206], [378, 96], [414, 138], [452, 74], [490, 122], [530, 160], [568, 80], [606, 108], [644, 64], [676, 90]];
+  const motes = Array.from({ length: 26 }, (_, i) => ({ x: (i * 271) % 700, y: 200 + (i * 53) % 130, s: 5 + i % 4 * 2, v: 1 + i % 5 * 0.5 }));
+  const SKY = { earth: INK.blue, venus: '#f2c45c', mars: '#e3a27f', mercury: BLACK, moon: BLACK, jupiter: '#f8e6c4', saturn: '#f6d68a', uranus: '#9bdcdf', neptune: '#3568d8' };
+  let groundUntil = 0;
+  function drawGround() {
+    const me = sim.bodies[0], box = $('ground');
+    let widest = 0;
     const seen = [];
-    for (const o of sim.bodies.slice(1)) {
+    if (me && !me.absorbed) for (const o of sim.bodies.slice(1)) {
       if (o.destroyed || o.absorbed) continue;
-      const d = Math.hypot(o.cx - me.cx, o.cy - me.cy);
-      gap = Math.min(gap, Math.max(0, d - me.R - o.R));
-      const fromGround = Math.max(o.R * 1.001, d - me.R);
-      const angle = 2 * Math.asin(Math.min(1, o.R / fromGround)) * 180 / Math.PI;
-      widest = Math.max(widest, angle);
-      pull += sim.settings.gravity * o.M / Math.max(0.3, fromGround * fromGround);
-      seen.push({ o, d, angle });
+      const d = Math.max(o.R * 1.001, Math.hypot(o.cx - me.cx, o.cy - me.cy) - me.R), angle = 2 * Math.asin(Math.min(1, o.R / d)) * 180 / Math.PI;
+      widest = Math.max(widest, angle); seen.push({ o, d, angle });
     }
-    const g0 = sim.settings.gravity * me.M / (me.R * me.R);
-    const g = Math.max(0, (g0 - pull) * 9.81);
-    const gone = me.destroyed || me.absorbed || me.intact < 0.5 || me.avgTemp > 1500;
-    const dread = Math.min(1, widest / 65);
-
-    const air = def.atmosphere && def.kind === 'rocky' ? def.atmosphere : null;
-    const day = !def.atmosphere ? ['#02040a', '#0a0f1e'] :
-      def.key === 'earth' ? ['#0e2456', '#2f6fd0'] : def.key === 'mars' ? ['#3a2118', '#c08060'] : def.key === 'venus' ? ['#7a4a16', '#d9a45a'] :
-      def.key === 'uranus' || def.key === 'neptune' ? ['#0b2340', '#4aa0c8'] : ['#241a2e', '#b99a78'];
-    const grad = c.createLinearGradient(0, 0, 0, h);
-    if (gone) { grad.addColorStop(0, '#fff7ed'); grad.addColorStop(0.5, '#fb923c'); grad.addColorStop(1, '#7f1d1d'); }
-    else { grad.addColorStop(0, day[0]); grad.addColorStop(1, day[1]); }
-    c.fillStyle = grad; c.fillRect(0, 0, w, h);
-    if (!gone) { c.fillStyle = `rgba(150, 10, 30, ${dread * 0.72})`; c.fillRect(0, 0, w, h); }
-    if (!air || dread > 0.4) {
-      c.fillStyle = 'rgba(255,255,255,0.7)';
-      for (let i = 0; i < 60; i++) c.fillRect((i * 137.5) % w, (i * 71.3) % 190, 2, 2);
+    // it cuts in while something looms, and stays for a moment after the blow
+    const looming = state.running && !sim.impacted && widest > 24;
+    if (looming) groundUntil = state.time + 2.6;
+    const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && !pane;
+    box.classList.toggle('show', show);
+    if (!show) return;
+    const c = $('sky').getContext('2d'), W = 700, H = 360, def = me.def, gone = sim.impacted, red = widest > 62;
+    c.fillStyle = gone ? INK.yellow : red ? INK.red : SKY[me.type]; c.fillRect(0, 0, W, H);
+    if (gone) {                            // the sky tears open
+      c.fillStyle = INK.red;
+      for (let i = 0; i < 17; i++) { const a = -Math.PI * (i + 0.2) / 16, b = a + 0.07 + (i * 7 % 5) * 0.012; c.beginPath(); c.moveTo(W / 2, H - 20); c.lineTo(W / 2 + Math.cos(a) * 900, H - 20 + Math.sin(a) * 900); c.lineTo(W / 2 + Math.cos(b) * 900, H - 20 + Math.sin(b) * 900); c.fill(); }
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(W / 2, H - 20, 150, 0, 7); c.fill();
+    } else {
+      seen.sort((a, b) => b.d - a.d).forEach((t, i) => {
+        const x = seen.length === 1 ? W / 2 : W * (0.27 + i * 0.46), disc = Math.max(8, t.angle / 115 * W * 0.62), size = disc * 2 / (BODIES[t.o.type].ringSystem ? 0.43 : 0.8);
+        c.drawImage(app.renderer.thumbnail(t.o.type, 400, t.o.id), x - size / 2, H * 0.42 - size / 2, size, size);
+      });
+      const lift = Math.max(0, (widest - 48) / 20);      // things start to float as the pull overhead grows
+      if (lift > 0) for (const m of motes) { m.y -= m.v * lift * 4; if (m.y < 0) m.y = H - 30; c.fillStyle = '#fff'; c.fillRect(m.x, m.y, m.s, m.s); c.strokeStyle = BLACK; c.lineWidth = 2; c.strokeRect(m.x, m.y, m.s, m.s); }
     }
-
-    seen.sort((a, b) => b.d - a.d);
-    seen.forEach((t, i) => {
-      const x = seen.length === 1 ? w * 0.5 : w * (0.28 + i * 0.44);
-      const disc = Math.max(5, t.angle / 115 * w * 0.62);
-      const type = t.o.type, frac = BODIES[type].ringSystem ? 0.43 : 0.8;
-      const size = disc * 2 / frac;
-      c.drawImage(app.renderer.thumbnail(type, 400), x - size / 2, h * 0.43 - Math.min(52, disc * 0.16) - size / 2, size, size);
-    });
-
-    const lift = gone ? 2.6 : g0 > 0 ? Math.max(0, 0.72 - g / (g0 * 9.81)) * 3.8 : 2;
-    if (lift > 0) {
-      c.fillStyle = gone ? '#fde047' : 'rgba(255,220,210,0.85)';
-      for (const m of motes) {
-        if (state.running) { m.y -= m.v * lift; if (m.y < 0) m.y = h - 24; }
-        c.fillRect(m.x, m.y, m.s, m.s);
-      }
-    }
-    c.fillStyle = gone ? '#290d0b' : '#070a13';
+    c.fillStyle = BLACK;
     if (def.key === 'earth') {
-      c.fillRect(0, h - 28, w, 28);
-      for (const [x, bh] of skyline) {
-        const s = gone ? 0.55 : 1;
-        c.fillRect(x, h - 28 - bh * s, 22, bh * s);
-        if (bh > 120) c.fillRect(x + 10, h - 28 - bh * s - 22, 3, 22);
-      }
-    } else {                              // rocky horizon or cloud tops
-      c.fillStyle = def.kind === 'rocky' ? (gone ? '#290d0b' : '#1a1210') : 'rgba(210,190,170,0.35)';
-      c.beginPath(); c.moveTo(0, h);
-      for (let x = 0; x <= w; x += 8) c.lineTo(x, h - 46 - Math.sin(x * 0.021) * 14 - Math.sin(x * 0.083 + 2) * (def.kind === 'rocky' ? 9 : 3));
-      c.lineTo(w, h); c.fill();
+      c.fillRect(0, H - 30, W, 30);
+      skyline.forEach(([x, h], i) => {
+        const k = gone ? 0.5 + (i * 3 % 4) * 0.1 : 1;
+        c.fillStyle = BLACK; c.fillRect(x, H - 30 - h * k, 33, h * k);
+        if (h > 170) c.fillRect(x + 14, H - 30 - h * k - 34, 5, 34);
+        if (!gone) { c.fillStyle = INK.yellow; for (let q = 0; q < h / 22 - 1; q++) if ((i * 5 + q * 3) % 4 === 0) c.fillRect(x + 8 + (q % 2) * 11, H - 30 - h + 12 + q * 20, 5, 8); }
+      });
+    } else {
+      c.beginPath(); c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 10) c.lineTo(x, H - 54 - Math.sin(x * 0.017) * 17 - (def.kind === 'rocky' ? Math.abs(Math.sin(x * 0.05 + 2)) * 22 : Math.sin(x * 0.06) * 6));
+      c.lineTo(W, H); c.fill();
     }
-
-    const place = def.key === 'earth' ? 'Manhattan' : def.kind === 'rocky' ? 'the surface of' : 'the cloud tops of';
-    $('skyTitle').textContent = def.key === 'earth' ? `Manhattan, Earth-${me.universe}` : `From ${place.replace('the ', '')} ${me.name}`;
-    $('skyG').textContent = gone ? '0.0 m/s²' : `${g.toFixed(g < 10 ? 2 : 1)} m/s²`;
-    $('skyFill').textContent = `${Math.min(180, widest).toFixed(1)}°`;
-    const km = gap * U.R_EARTH_KM;
-    $('skyGap').textContent = gap === Infinity ? '—' : km < 10 ? 'CONTACT' : km > 9999 ? `${formatNum(km)} km` : `${Math.round(km).toLocaleString()} km`;
-    const badge = gone ? 'VAPORIZED' : g < g0 * 9.81 * 0.5 ? 'LOW-G ANOMALY' : dread > 0.3 ? (air ? 'CRIMSON SKY' : 'LOOMING') : 'CLEAR SKY';
-    $('skyBadge').textContent = badge;
-    $('skyCard').classList.toggle('alert', badge !== 'CLEAR SKY');
+    $('gTitle').textContent = def.key === 'earth' ? 'Meanwhile, in Manhattan…' : def.kind === 'rocky' ? `Meanwhile, on ${def.name}…` : `Meanwhile, above the clouds of ${def.name}…`;
+    $('gFill').textContent = gone ? 'all of it' : `${Math.min(180, widest).toFixed(0)}°`;
   }
 
-  syncOpts();
-  app.start('triple');
+  /* ---------- begin ---------- */
+  document.fonts.load(`800 16px ${FONT}`);
+  app.on('resized', frameCover);
+  app.begin(showCover);
 })();
 </script>
 </body>

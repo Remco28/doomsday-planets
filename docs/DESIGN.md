@@ -1,0 +1,49 @@
+# Design
+
+Decided with Frank on 2026-12-31. Change this page before changing the look.
+
+## Desktop: a cosmic comic
+
+One idea: **the game is a printed comic page, and the collision is the art.** Mood: offset-printed space comics, circa 1970.
+
+### Ink
+| Role | Color | Use |
+|---|---|---|
+| Black | `#0b0b0d` | Sky, contours, shadows, text |
+| Paper | `#ffffff` | Page, gutters, boxes, stars. Clean white, never cream |
+| Vermilion | `#ee3a22` | Impact energy, molten rock, the one main button |
+| Yellow | `#ffd21a` | The hottest energy, story captions |
+| Blue | `#2585c7` | Oceans, ice, vapor |
+| **Magenta** | `#ff3f9e` | **Physics only:** arrows, speeds, angles, limits, graphs |
+
+Planets add at most three flat inks of their own.
+
+**The magenta rule.** If it is magenta, it is measured. If it is measured, it is magenta. Nothing else may use it.
+
+### Drawing
+- Flat color inside brush contours of uneven width. Shadows are solid black with a narrow band of halftone at the edge.
+- Energy has a shape: jagged bursts and clusters of solid black dots. No bloom, glow, blur, lens flare or nebula.
+- Rock breaks into angular chunks, magma pools into outlined blobs, ice bursts into outlined white clouds, gas giants swirl and never crack.
+- Color plates sit very slightly out of register with the black.
+- Effects are drawn "on twos" (about 12 drawings a second). Physics stays smooth.
+- At contact: a beat of stillness, one reversed frame, then the burst. Reduced-motion settings skip the reversed frame and the shake.
+
+### Layout
+- The picture fills the page inside a white gutter. One control strip runs below it.
+- One drawer opens at a time. Physics panels appear at a freeze or on request.
+- Square corners, black rules. No floating cards, glass, gradients, shadows, pills or emoji.
+
+### Type
+- Shantell Sans for everything, Dela Gothic One for the title and big moments. Both OFL, hosted in `fonts/`.
+- Short story captions may be capitals. Controls and explanations use sentence case. Nothing under 13px.
+- No sound-effect lettering ("POW!").
+
+## Phone: the tracker handset
+
+A different style on purpose. It keeps the blue handset, side buttons, pixel screen and orange alerts, refined rather than redrawn: larger text, clearer pixel planets, more character. No Marvel or Sony names, logos or assets.
+
+## Sound (both pages)
+
+- Recorded-style effects made with OpenAI Sound through Codex. **No music.**
+- Chosen by what collides (rock, ice, gas) and how hard. Slow motion lowers the pitch. Just before contact, everything drops out.
+- Sound starts on with the first press. One switch turns it off.

@@ -235,8 +235,8 @@
       desc: 'A slow drift. Fire the cannons (P) early and try to save all three.', mode: 'triple', approach: 1.0, angle: 12, stagger: 0, dist: 8.8 },
 
     { id: 'theia',     group: 'story', key: '8', name: 'Birth of the Moon', tag: 'Theia', tagClass: 'story',
-      desc: 'Theia, a bit heavier than Mars, clips the fast-spinning young Earth. Most of the rubble falls back. The little that stays in orbit is enough for a moon.', mode: 'double',
-      bodies: ['earth', 'mars'], masses: [1, 1.6], extra: [{ spin: -0.28 }, { name: 'Theia' }], approach: 2.4, angle: 37, stagger: 0, dist: 4.0 },
+      desc: 'Theia, a bit heavier than Mars, clips the fast-spinning young Earth. Most of it sinks in. A little rubble stays in orbit, and that becomes the Moon.', mode: 'double',
+      bodies: ['earth', 'mars'], masses: [1, 1.6], extra: [{ spin: -0.15 }, { name: 'Theia' }], approach: 2.4, angle: 37, stagger: 0, dist: 4.0 },
     { id: 'sl9',       group: 'story', key: '9', name: 'Jupiter Takes a Hit', tag: 'SL9-style', tagClass: 'story',
       desc: 'Two Moon-sized bodies dive into Jupiter. In 1994, pieces of comet Shoemaker-Levy 9 only about a kilometer wide left dark marks as big as Earth.', mode: 'staggered',
       bodies: ['jupiter', 'moon', 'moon'], approach: 14, angle: 14, stagger: 5, dist: 3.4 },

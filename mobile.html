@@ -83,6 +83,9 @@
   .opt.line { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
   .planets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .planets .opt { padding: 6px 0 8px; }
+  .pull { display: flex; align-items: center; gap: 8px; }
+  .pull input { flex: 1; min-width: 0; }
+  .pull .back { min-width: 52px; padding: 9px 6px; margin-top: 6px; }
   .label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; }
   input[type=range] { width: 100%; height: 44px; -webkit-appearance: none; appearance: none; background: transparent; display: block; }
   input[type=range]::-webkit-slider-runnable-track { height: 12px; background: #050816; border: 2px solid #2156c8; }
@@ -459,16 +462,24 @@
   const row = (...kids) => { const r = el('div', 'row'); r.append(...kids); return r; };
   const note = (text, color = '#d4f1ff') => pixelText(text, 1, color, sheetW());
 
-  function slider(label, value, min, max, step, fmt, onInput, onDone) {
+  function slider(label, value, min, max, step, fmt, onInput, onDone, what, normal) {
     const box = el('div'), head = el('div', 'label'), name = el('span'), val = el('span'), input = el('input');
     write(name, label);
     write(val, fmt(value), 1, '#ffb45c');
     head.append(name, val);
     Object.assign(input, { type: 'range', min, max, step, value });
     input.setAttribute('aria-label', label);
-    input.oninput = () => { write(val, fmt(+input.value), 1, '#ffb45c'); onInput(+input.value); };
-    if (onDone) input.onchange = onDone;
-    box.append(head, input);
+    input.oninput = () => { write(val, fmt(+input.value), 1, '#ffb45c'); onInput(now = +input.value); };
+    const pull = el('div', 'pull'), back = el('button', 'opt back');
+    back.appendChild(pixelText('RESET', 1));
+    back.setAttribute('aria-label', `Reset ${label.toLowerCase()}`);
+    back.onclick = () => app.restore(what);
+    let now = value;      // the real setting: the slider itself rounds to its nearest step
+    const sync = () => { back.style.display = Math.abs(now - normal) > 1e-6 ? '' : 'none'; };
+    input.onchange = () => { sync(); if (onDone) onDone(); };
+    sync();
+    pull.append(input, back);
+    box.append(head, pull);
     return box;
   }
 
@@ -509,7 +520,7 @@
       }
       body.appendChild(grid);
       const def = BODIES[cfg.slots[slot].type];
-      body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => { app.build(false); renderSheet(); }));
+      body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => { app.build(false); renderSheet(); }, ['mass', slot], app.defaults().mass[slot]));
       body.appendChild(note(`${def.fact}\nBINDING ENERGY ${formatSci(def.bindingJ * Math.pow(cfg.slots[slot].massScale, 5 / 3), 1)} J`));
       body.appendChild(note(def.breakup, '#ffb199'));
       body.appendChild(opt('DONE - BACK TO SPACE', false, closeSheet, 'go'));
@@ -530,7 +541,7 @@
         const r = app.weaponReadout(weaponChoice);
         write(info, `${r.title}\n${r.lines.join('\n')}`, 1, '#d4f1ff', sheetW());
       };
-      body.appendChild(slider('POWER', state.weapon.power[weaponChoice], w.min, w.max, w.step, () => '', v => { state.weapon.power[weaponChoice] = v; paint(); }));
+      body.appendChild(slider('POWER', state.weapon.power[weaponChoice], w.min, w.max, w.step, () => '', v => { state.weapon.power[weaponChoice] = v; paint(); }, null, ['power', weaponChoice], app.defaults().power[weaponChoice]));
       paint();
       body.appendChild(info);
       body.appendChild(opt('ARM IT', false, () => { closeSheet(); app.selectWeapon(weaponChoice); }, 'bad', 2));
@@ -547,11 +558,12 @@
     }],
 
     laws: ['GRAVITY LAB', body => {
-      body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, v => { sim.settings.gravity = v; app.updateForecast(); }));
+      body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, v => { sim.settings.gravity = v; app.updateForecast(); }, null, 'gravity', 1));
       body.appendChild(note('SET IT TO 0 MID-CRASH AND WATCH EVERYTHING FLY OFF.'));
       const rebuild = () => { cfg.aims = [null, null, null]; app.build(false); };
-      body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild));
-      body.appendChild(slider('AIM WIDE BY', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild));
+      body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild, 'approach', app.defaults().approach));
+      body.appendChild(slider('AIM WIDE BY', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild, 'angle', app.defaults().angle));
+      body.appendChild(opt('ALL SLIDERS TO NORMAL', false, () => app.restore()));
       body.appendChild(note('PLAYBACK SPEED'));
       body.appendChild(row(...[0.1, 0.35, 1, 2.5].map(v => opt(`${v}×`, state.timeScale === v, () => { state.timeScale = v; renderSheet(); }, '', 1, 4))));
     }],
@@ -576,7 +588,7 @@
       line('TOTAL MOMENTUM', r.total === 0 ? '~0' : formatSci(r.total, 1), '#7dffb0'),
       ...r.bodies.map(b => line(b.body.name, b.body.absorbed ? 'ABSORBED' : `${formatSci(b.p, 1)}`, b.body.accent)),
       pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#d4f1ff', w),
-      ...(r.delivered > 0 ? [pixelText(`WEAPONS, CANNONS OR NEW WORLDS BROUGHT IN ${formatSci(r.delivered, 1)}. THAT IS LEFT OUT OF THE TOTAL.`, 1, '#ffc23a', w)] : []),
+      ...(r.skipped ? [pixelText('THE JUMP AHEAD LEFT OUT THE RUBBLE THAT FLEW AWAY, ALONG WITH ITS MOMENTUM.', 1, '#ffc23a', w)] : r.delivered > 0 ? [pixelText(`WEAPONS, CANNONS OR NEW WORLDS BROUGHT IN ${formatSci(r.delivered, 1)}. THAT IS LEFT OUT OF THE TOTAL.`, 1, '#ffc23a', w)] : []),
       line('MOTION ENERGY', `${formatSci(r.keJ, 1)} J`, '#7dd3fc'),
       line('GRAVITY ENERGY', `${r.peJ < 0 ? '-' : ''}${formatSci(Math.abs(r.peJ), 1)} J`, '#c4b5fd'),
       line('HEAT MADE', `${formatSci(r.heatJ, 1)} J`, '#fdba74'),
@@ -598,6 +610,7 @@
     fill(body);
     body.scrollTop = top;
   }
+  app.on('restored', renderSheet);
   function openSheet(name) {
     if (sheet === name) return closeSheet();
     app.selectWeapon(null);

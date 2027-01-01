@@ -247,6 +247,7 @@
         }
         if (sh.t < sh.dur) continue;
         fx.shots.splice(i, 1);
+        state.meddled = true;
         const r = sim.strike({ bodyId: sh.body, x: sh.tx, y: sh.ty, dx: sh.dx, dy: sh.dy, energyJ: sh.energyJ, speed: shotSpeed(sh.kind, sh.energyJ, b) });
         if (r) strikeFx(sh, r);
       }
@@ -360,7 +361,10 @@
     function fateText(f = sim.fate()) {
       if (!sim.impacted) return '';
       const late = f.waiting.length ? ` Nothing has touched ${f.waiting.map(b => b.name).join(' or ')} yet.` : '';
-      const say = sim.bodies.some(b => b.absorbed) ? 'A giant has eaten a world.'
+      const sunk = sim.bodies.find(b => b.sinkingInto);
+      const say = state.tale && state.tale.done !== 'spoiled' ? (state.tale.done === true ? 'One world, with a moon in orbit.' : 'One world, and a ring of rubble.')
+        : sim.bodies.some(b => b.absorbed && !b.sinkingInto) ? 'A giant has eaten a world.'
+        : sunk && f.merged >= 60 ? `${sunk.def.name} has sunk into ${sunk.sinkingInto.def.name}.${f.orbit >= 1 ? ' A little rubble is left in orbit. That is how a moon can start.' : ''}`
         : f.apart && f.apart.gone ? `They hit and flew apart. ${f.apart.body.name} is not coming back.`
         : f.apart ? `${f.apart.body.name} came loose, but it is moving too slowly to escape.`
         : f.escaped >= 50 ? 'Most of it is scattered into space.'
@@ -370,9 +374,96 @@
       return say + late;
     }
 
+    /* ----- the Moon's story: after the crash, jump ahead and show the rubble gathering. Staged, and it says so ----- */
+    function startTale(g) {
+      sim.skipAhead(g);
+      fx.reset();
+      const sense = g.turn < 0 ? -1 : 1, far = 3.6 * g.R, t = state.tale = { g, sense, far, angle: rand(0, 6.283), t: 0, caught: 0, grains: [], done: false };
+      const n = options.detail && options.detail < 1 ? 420 : 1100;
+      for (let i = 0; i < n; i++) {
+        const shade = rand(0.5, 1.15), u = Math.sqrt(Math.random()), a = rand(0, 6.283), big = Math.random() < 0.12;
+        t.grains.push({ tale: true, x: 0, y: 0, z: 1, at: a, orbit: g.R * (1.6 + 1.5 * (Math.random() + Math.random())), due: 1.5 + 10.5 * Math.sqrt(Math.random()), u, spot: rand(0, 6.283), home: false,
+          r: 0.66 * shade, g: 0.58 * shade, b: 0.52 * shade, a: rand(0.4, 1), size: g.R * (big ? rand(0.026, 0.045) : rand(0.009, 0.021)), shade: ink ? [0.72 * shade, 0.62 * shade, 0.54 * shade] : null });
+      }
+      fx.rings = t.grains;
+      placeTale(0);
+      cam.auto = true; cam.follow = 'com'; state.cine = 0;
+      emit('camera');
+      audio.play('rubble', { gain: 0.35 });
+      emit('banner', { title: 'MANY YEARS LATER', sub: 'We skip ahead. This part is staged, not calculated: the rubble left in orbit gathers into a moon.', tone: 'info' });
+    }
+    function placeTale(dt) {
+      const t = state.tale, g = t.g, GM = g.M * Math.max(0, sim.settings.gravity), moonR = BODIES.moon.R;
+      t.t += dt;
+      t.angle += t.sense * Math.sqrt(GM / t.far ** 3) * dt;
+      const size = moonR * Math.cbrt(Math.max(0.02, t.caught / t.grains.length)), sx = g.cx + Math.cos(t.angle) * t.far, sy = g.cy + Math.sin(t.angle) * t.far;
+      for (const q of t.grains) {
+        q.at += t.sense * Math.sqrt(GM / q.orbit ** 3) * dt;
+        const k = Math.max(0, Math.min(1, (t.t - q.due) / 2.4)), e = k * k * (3 - 2 * k);
+        if (k >= 1) {
+          if (!q.home) { q.home = true; t.caught++; }
+          q.x = sx + Math.cos(q.spot + t.t * 0.4 * t.sense) * q.u * size; q.y = sy + Math.sin(q.spot + t.t * 0.4 * t.sense) * q.u * size;
+          continue;
+        }
+        // drift in along its orbit, the short way round, until it meets the growing moon
+        let turn = (t.angle - q.at) % 6.2831853; if (turn > Math.PI) turn -= 6.2831853; if (turn < -Math.PI) turn += 6.2831853;
+        const a = q.at + turn * e, d = q.orbit + (t.far - q.orbit) * e;
+        q.x = g.cx + Math.cos(a) * d; q.y = g.cy + Math.sin(a) * d;
+      }
+    }
+    function updateTale(dt) {
+      if (dt <= 0) return;
+      const t = state.tale;
+      if (!t) {
+        // only when the scene went the way it was set up: Theia has sunk in and nothing else has interfered
+        const [g, b] = sim.bodies;
+        if (cfg.preset !== 'theia' || state.meddled || sim.bodies.length !== 2 || sim.holes.length || sim.settings.gravity !== 1) return;
+        if (b.def.name !== 'Theia' || b.sinkingInto !== g || g.intact < 0.85 || !(b.absorbed || b.sunkFor > 9)) return;
+        state.taleWait += dt;
+        if (state.taleWait > 2) startTale(g);
+        return;
+      }
+      if (t.done) return;
+      if (sim.holes.length || t.g.destroyed || t.g.intact < 0.85 || sim.bodies.length !== 2 || sim.settings.gravity <= 0) { fx.rings = []; t.done = 'spoiled'; return; }
+      placeTale(dt);
+      if (t.caught < t.grains.length) return;
+      t.done = true; fx.rings = [];
+      if (!sim.addMoon(t.g, t.far, t.angle, t.sense, 'Moon')) return;
+      state.lostSeen.add(1);
+      emit('loaded');
+      emit('banner', { title: 'THE MOON', sub: 'It was born about 16 times closer to Earth than it is now, and it has been drifting away ever since.', tone: 'info' });
+    }
+
+    /* ----- putting the sliders back ----- */
+    const firstPower = { ...state.weapon.power }, firstBounce = sim.settings.elasticity;
+    function defaults() {
+      const p = PRESETS.find(q => q.id === cfg.preset) || PRESETS[0];
+      return {
+        approach: p.approach, angle: p.angle, dist: p.dist, stagger: cfg.mode === 'staggered' ? Math.max(p.stagger, 5.5) : cfg.mode === p.mode ? p.stagger : 0,
+        gravity: 1, elasticity: firstBounce, power: firstPower,
+        mass: [0, 1, 2].map(i => p.masses && p.bodies && cfg.slots[i].type === p.bodies[i] && p.masses[i] || 1)
+      };
+    }
+    // the same list, as things stand now
+    function settings() {
+      const { approach, angle, dist, stagger } = cfg, { gravity, elasticity } = sim.settings;
+      return { approach, angle, dist, stagger, gravity, elasticity, power: state.weapon.power, mass: cfg.slots.map(q => q.massScale) };
+    }
+    // what: 'approach', 'angle', 'dist', 'stagger', 'gravity', 'elasticity', ['mass', slot], ['power', weapon] or nothing for every slider
+    function restore(what) {
+      const d = defaults(), all = what === undefined, [key, which] = [].concat(what);
+      let again = false;
+      for (const k of ['approach', 'angle', 'dist', 'stagger']) if ((all || key === k) && cfg[k] !== d[k]) { cfg[k] = d[k]; again = true; }
+      for (const k of ['gravity', 'elasticity']) if (all || key === k) sim.settings[k] = d[k];
+      cfg.slots.forEach((q, i) => { if ((all || key === 'mass' && which === i) && q.massScale !== d.mass[i]) { cfg.slots[i] = { ...q, massScale: d.mass[i] }; again = true; } });
+      for (const k in d.power) if (all || key === 'power' && which === k) state.weapon.power[k] = d.power[k];
+      if (again) { cfg.aims = [null, null, null]; build(false); } else { updateForecast(); emit('ui'); }
+      emit('restored');
+    }
+
     function fit(instant) {
       if (!sim.bodies.length) return;
-      const live = sim.bodies.filter(b => !b.absorbed);
+      const live = sim.bodies.filter(b => !b.absorbed && !b.sinkingInto);
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, M = 0;
       for (const b of live) { cx += b.cx * b.M; cy += b.cy * b.M; M += b.M; }
       cx /= M || 1; cy /= M || 1;
@@ -382,6 +473,10 @@
         const pad = b.R * (b.def.ringSystem ? 2.4 : ink ? 1.25 : 1.5) + (ink ? 0.3 : 0.5);
         minX = Math.min(minX, b.cx - pad); maxX = Math.max(maxX, b.cx + pad);
         minY = Math.min(minY, b.cy - pad); maxY = Math.max(maxY, b.cy + pad);
+      }
+      if (state.tale && state.tale.done !== 'spoiled') {      // room for the whole orbit, so the view holds still
+        const { g, far } = state.tale, d = far * (options.touch ? 1.12 : 1.16);
+        minX = g.cx - d; maxX = g.cx + d; minY = g.cy - d; maxY = g.cy + d;
       }
       if (!isFinite(minX)) return;
       const inset = options.insets ? options.insets() : { left: 0, right: 0, top: 0, bottom: 0 };
@@ -402,6 +497,7 @@
       seedRings();
       state.trauma = state.flash = state.cine = state.slowHold = state.glitch = 0;
       state.pendingFreeze = null;
+      state.tale = null; state.taleWait = 0; state.meddled = false;
       state.lostSeen = new Set();
       state.crimson = 0.04;
       cam.auto = true; cam.follow = 'com';
@@ -469,6 +565,11 @@
           }
         } else if (e.type === 'eaten') {
           if (Math.random() < 0.25) fx.spark(e.x, e.y, (e.hole.y - e.y) * 6 + e.hole.vx, (e.x - e.hole.x) * 6 + e.hole.vy, 9000, 0.35);
+        } else if (e.type === 'sinking') {
+          state.lostSeen.add(e.body.id);
+          emit('banner', { title: `${e.body.name.toUpperCase()} SINKS IN`, sub: `Rock this big flows like thick syrup. It spreads over ${e.into.def.name}, and its iron drops to the middle.`, tone: 'bad' });
+        } else if (e.type === 'sink') {
+          if (Math.random() < 0.5) fx.spark(e.x, e.y, e.vx + rand(-0.4, 0.4), e.vy + rand(-0.4, 0.4), 5200, 0.5);
         } else if (e.type === 'swallowed') {
           state.lostSeen.add(e.body.id);
           audio.play('swallow', { gain: 0.9, pan: panOf(e.body.cx) });
@@ -648,6 +749,7 @@
 
     /* ----- interventions ----- */
     function cannons() {
+      state.meddled = true;
       sim.fire(false); audio.play('cannons', { gain: 0.8 }); setRunning(true);
       emit('banner', {
         title: sim.plasma.power < 0.3 ? 'REALISTIC FUSION BEAMS' : 'PLASMA CANNONS FIRING',
@@ -655,10 +757,12 @@
       });
     }
     function doom() {
+      state.meddled = true;
       sim.fire(true); audio.play('sabotage', { gain: 0.8 }); setRunning(true);
       emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${sim.bodies[1] ? sim.bodies[1].name : 'a world'} is rammed into the nexus.`, tone: 'bad' });
     }
     function bomb(id) {
+      state.meddled = true;
       if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', sub: 'It is in pieces, so there is no core left to detonate.', tone: 'info' });
       else setRunning(true);
     }
@@ -679,7 +783,7 @@
       const size = bodies.reduce((a, b) => a + b.p, 0) + Math.hypot(m.dx, m.dy) * MOM;
       const clean = v => (Math.abs(v) < Math.max(1e23, size * 0.0005) ? 0 : v);
       return {
-        bodies,
+        bodies, skipped: !!state.tale,
         total: clean(Math.hypot(m.cx, m.cy) * MOM),
         matter: clean(Math.hypot(m.x, m.y) * MOM),
         delivered: clean(Math.hypot(m.dx, m.dy) * MOM),
@@ -772,7 +876,8 @@
         const pace = 1.05 * Math.max(1, Math.min(2.1, Math.sqrt(sim.scale)));
         const want = Math.min(dtReal, 0.035) * pace * state.timeScale * slow;
         advanced = sim.step(want);
-        updateRings(advanced);
+        if (!state.tale) updateRings(advanced);
+        updateTale(advanced);
         updateShots(dtReal * Math.min(1, slow * 2.5));
         if (state.cine > 0) state.cine -= dtReal;
       }
@@ -863,7 +968,7 @@
 
       for (const b of live) {
         const p = toScreen(b.cx, b.cy), rPx = b.R * cam.zoom;
-        if (b.intact < 0.55) continue;            // no labels on wreckage
+        if (b.intact < 0.55 || b.sinkingInto) continue;            // no labels on wreckage
         if (showArrows() && !(options.touch && sim.impacted) && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
           const t = arrowTip(b);
           const setup = !state.running;
@@ -900,7 +1005,7 @@
 
       if (opts.labels) for (const q of sim.holes) {
         const p = toScreen(q.x, q.y);
-        text(ctx, 'black hole', p.x, p.y - Math.max(q.rc * cam.zoom, 12) - 10, skin.hole, skin.valueSize);
+        text(ctx, 'black hole', p.x, ink ? p.y + Math.max(12, q.rc * 1.3 * cam.zoom) * 1.7 + 20 : p.y - Math.max(q.rc * cam.zoom, 12) - 10, skin.hole, skin.valueSize);
       }
 
       if (state.weapon.type && drag.hover) {
@@ -1061,7 +1166,7 @@
     const app = {
       sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
-      weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
+      defaults, settings, restore, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },
       reset() { build(false); },
       step() { setRunning(false); sim.step(0.012); updateRings(0.012); handleEvents(); emit('ui'); },

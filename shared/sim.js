@@ -30,7 +30,7 @@
       temp: new Float32Array(MAX), base: new Float32Array(MAX), seared: new Float32Array(MAX),
       u: new Float32Array(MAX), v: new Float32Array(MAX),     // rest position on the planet, -1..1
       body: new Int16Array(MAX), mat: new Uint8Array(MAX),
-      alive: new Uint8Array(MAX), core: new Uint8Array(MAX), boiled: new Uint8Array(MAX),
+      alive: new Uint8Array(MAX), core: new Uint8Array(MAX), boiled: new Uint8Array(MAX), soft: new Uint8Array(MAX),
       order: new Int32Array(MAX), orderN: 0, left: new Float64Array(MAX)
     };
   }
@@ -85,7 +85,7 @@
   }
 
   function contacts(s, dt, opt, hits) {
-    const { px, py, vx, vy, ax, ay, mass, rad, temp, body, mat, order, left } = s;
+    const { px, py, vx, vy, ax, ay, mass, rad, temp, body, mat, order, left, soft } = s;
     const n = s.orderN;
     sortOrder(s);
     const dampScale = 1.0 - opt.elasticity * 0.92;
@@ -151,7 +151,7 @@
               if (!hits.pairs.has(key)) hits.pairs.add(key);
             }
           }
-        } else if (mti !== 4 && mtj !== 4) {
+        } else if (mti !== 4 && mtj !== 4 && !soft[i] && !soft[j]) {
           // Solid strength: disappears as the material melts
           const coh = M_COH[mti] < M_COH[mtj] ? M_COH[mti] : M_COH[mtj];
           if (coh > 0) {
@@ -509,7 +509,7 @@
         s.temp[i] = s.base[i] = def.temp;
         s.u[i] = lx / tpl.R; s.v[i] = ly / tpl.R;
         s.body[i] = id; s.mat[i] = tpl.mat[k];
-        s.alive[i] = 1; s.boiled[i] = 0; s.seared[i] = 0;
+        s.alive[i] = 1; s.boiled[i] = 0; s.seared[i] = 0; s.soft[i] = 0;
         s.core[i] = tpl.ring[k] / tpl.rings < 0.45 ? 1 : 0;
       }
       const tris = Int32Array.from(tpl.tris, t => t + start);
@@ -816,6 +816,129 @@
       }
     }
 
+    /* A small rocky world caught by a much bigger one. Rock this size has no strength to speak of: it
+     * flows like a thick liquid. So once the small world has been hit it goes soft, and when it comes to
+     * rest on the big one it spreads out under its own weight and sinks in, iron and all. The particles
+     * alone would jam together and sit there like a ball of clay. */
+    const DIRS = 48, swell = new Float64Array(DIRS), smoothed = new Float64Array(DIRS);
+    function settle(dt) {
+      const G = sim.settings.gravity;
+      if (!sim.met.size || G <= 0) return;
+      for (const b of sim.bodies) {
+        if (b.def.kind !== 'rocky' || !sim.met.has(b.id)) continue;
+        if (!b.sinkingInto) {
+          const g = sim.bodies.find(q => q !== b && q.def.kind === 'rocky' && sim.met.has(q.id) && !q.destroyed && q.intact > 0.8 && b.startM < 0.35 * q.startM);
+          if (!g || b.destroyed) continue;
+          if (!b.softened) { b.softened = true; s.soft.fill(1, b.start, b.end); }
+          const d = Math.hypot(b.cx - g.cx, b.cy - g.cy) || 1;
+          const u = b.vx - g.vx + g.turn * (b.cy - g.cy), v = b.vy - g.vy - g.turn * (b.cx - g.cx);      // as seen from the turning ground
+          if (d > 1.1 * (g.R + b.R) || u * u + v * v > 0.36 * 2 * G * g.M / d) { b.resting = 0; continue; }
+          b.resting = (b.resting || 0) + dt;
+          if (b.resting < 0.5) continue;
+          b.sinkingInto = g;
+          sim.events.push({ type: 'sinking', body: b, into: g });
+        }
+        const g = b.sinkingInto;
+        if (g.destroyed || g.intact < 0.5) continue;
+        sinkIn(g, b, dt, G);
+      }
+    }
+    function sinkIn(g, b, dt, G) {
+      const { px, py, vx, vy, mass, alive } = s, reach = g.R * 2.2;
+      b.sunkFor = (b.sunkFor || 0) + dt;
+      for (let f = 0; f < b.broken.length; f++) if (!b.broken[f] && Math.random() < dt * 1.2) b.broken[f] = 1;
+      // how high the heap stands in each direction
+      swell.fill(g.R);
+      const dir = (x, y) => Math.floor((Math.atan2(y, x) / 6.2831853 + 1) * DIRS) % DIRS;
+      for (let i = b.start; i < b.end; i++) {
+        if (!alive[i]) continue;
+        const x = px[i] - g.cx, y = py[i] - g.cy, d = Math.hypot(x, y);
+        if (d < reach) { const k = dir(x, y); swell[k] = Math.max(swell[k], d); }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < DIRS; k++) smoothed[k] = (swell[(k + DIRS - 1) % DIRS] + 2 * swell[k] + swell[(k + 1) % DIRS]) / 4;
+        swell.set(smoothed);
+      }
+      let gone = 0, left = 0, ix = 0, iy = 0;
+      const grav = G * g.M / (g.R * g.R);
+      for (let i = b.start; i < b.end; i++) {
+        if (!alive[i]) continue;
+        const x = px[i] - g.cx, y = py[i] - g.cy, d = Math.hypot(x, y) || 1;
+        if (d > reach) continue;
+        left++;
+        const u = vx[i] - g.vx + g.turn * y, v = vy[i] - g.vy - g.turn * x;
+        if (u * u + v * v > 1.2 * G * g.M / d) continue;                    // still flying past
+        if (s.temp[i] < 4200) s.temp[i] = Math.min(4200, s.temp[i] + 1500 * dt);
+        // a slope pushes liquid rock downhill
+        const k = dir(x, y), slope = (swell[(k + 1) % DIRS] - swell[(k + DIRS - 1) % DIRS]) / (2 * 6.2831853 / DIRS * d);
+        const push = -Math.max(-1.5, Math.min(1.5, slope)) * grav * 1.4 * dt;
+        vx[i] += -y / d * push; vy[i] += x / d * push;
+        ix -= -y / d * push * mass[i]; iy -= x / d * push * mass[i];
+        if (d < g.R + s.rad[i] * 1.5 && Math.random() < dt / (s.mat[i] === 0 ? 0.9 : 2.2)) { drink(g, b, i, d, G); gone++; }
+      }
+      if (ix || iy) { let m = 0; for (let i = g.start; i < g.end; i++) if (alive[i]) m += mass[i]; for (let i = g.start; i < g.end; i++) { vx[i] += ix / m; vy[i] += iy / m; } }
+      if (gone) { rebuildOrder(s); gravityAge = 1; }
+      if (left - gone <= 0 && !b.absorbed) { b.absorbed = true; sim.events.push({ type: 'sunk', body: b, into: g }); }
+    }
+    // One particle joins the big world: its mass goes to the core, and the world swells to match
+    function drink(g, b, i, d, G) {
+      const { mass, vx, vy, core, alive } = s, m = mass[i];
+      let M = 0, near = -1, nd = Infinity, whole = 0, u = 0, v = 0;
+      for (let k = g.start; k < g.end; k++) {
+        if (!alive[k]) continue;
+        whole += mass[k];
+        if (core[k]) { M += mass[k]; u += mass[k] * vx[k]; v += mass[k] * vy[k]; }
+        const q = (s.px[k] - s.px[i]) ** 2 + (s.py[k] - s.py[i]) ** 2;
+        if (q < nd) { nd = q; near = k; }
+      }
+      if (!(M > 0)) return;
+      u /= M; v /= M;
+      const du = vx[i] - u, dv = vy[i] - v, f = m / (M + m);
+      // the fall to the middle, and the motion it still had, both end as heat
+      sim.heat += 0.5 * m * (1 - f) * (du * du + dv * dv) + G * m * whole * Math.max(0, 1.45 / g.R - 1 / d);
+      const swellBy = Math.cbrt((whole + m) / whole);
+      for (let k = g.start; k < g.end; k++) {
+        if (core[k] && alive[k]) {
+          vx[k] += du * f; vy[k] += dv * f;
+          for (const a of [s.ax, s.ay, s.gx, s.gy]) a[k] = (a[k] * M + a[i] * m) / (M + m);      // and its share of the pull already acting
+          mass[k] *= 1 + m / M;
+        }
+        s.rad[k] *= swellBy;
+      }
+      if (g.rest === g.sharedRest || !g.sharedRest) { g.sharedRest = g.rest; g.rest = Float32Array.from(g.rest); g.area = Float32Array.from(g.area); }
+      for (let k = 0; k < g.rest.length; k++) g.rest[k] *= swellBy;
+      for (let k = 0; k < g.area.length; k++) g.area[k] *= swellBy * swellBy;
+      g.R *= swellBy; g.M += m; b.M = Math.max(0, b.M - m); g.absorbedMass += m;
+      s.temp[near] = Math.min(5200, s.temp[near] + 700); g.sear = 1;
+      alive[i] = 0;
+      if (sim.events.length < 60) sim.events.push({ type: 'sink', x: s.px[i], y: s.py[i], vx: vx[i], vy: vy[i] });
+    }
+
+    /* For a story that jumps ahead: clears away everything that is not part of world g, and lets it cool */
+    function skipAhead(g) {
+      const was = sim.pe;
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i]) continue;
+        if (s.body[i] === g.id && Math.hypot(s.px[i] - g.cx, s.py[i] - g.cy) < g.R * 1.25) { s.temp[i] = s.base[i]; continue; }
+        s.alive[i] = 0; sim.delivered.x -= s.mass[i] * s.vx[i]; sim.delivered.y -= s.mass[i] * s.vy[i];
+      }
+      for (const b of sim.bodies) { b.trail.length = 0; if (b !== g) b.absorbed = true; }
+      refresh(); track();
+      sim.peStart += perG(sim.pe - was);
+    }
+    /* Puts a finished moon on a round orbit, with its planet taking the recoil */
+    function addMoon(g, r, angle, sense, name) {
+      const m = BODIES.moon.M, v = Math.sqrt(sim.settings.gravity * (g.M + m) / r), c = Math.cos(angle), q = Math.sin(angle), k = m / (g.M + m);
+      const was = sim.pe, n = s.n, vx = -q * v * sense, vy = c * v * sense;
+      const b = addBody('moon', 1, g.cx + c * r, g.cy + q * r, g.vx + vx * (1 - k), g.vy + vy * (1 - k), -1, { name }, '');
+      if (!b) return null;
+      b.name = name;
+      for (let i = 0; i < n; i++) if (s.alive[i] && s.body[i] === g.id) { s.vx[i] -= vx * k; s.vy[i] -= vy * k; }
+      sim.delivered.x += m * g.vx; sim.delivered.y += m * g.vy;
+      refresh(); track(); sim.peStart += perG(sim.pe - was); sim.met.add(b.id);
+      return b;
+    }
+
     /* Advance by up to `want` time units. Returns the time actually simulated
      * (less than `want` when very fast impacts need tiny steps). */
     function step(want, maxSub = 14) {
@@ -866,6 +989,7 @@
           vx[i] += (ax[i] + gx[i]) * half; vy[i] += (ay[i] + gy[i]) * half;
         }
       }
+      settle(total);
       sim.time += total;
 
       // Cooling, boiling, kinetic energy
@@ -1121,11 +1245,35 @@
         grow = Math.cbrt(Math.max(1, m / big.M));
       }
       const R = big.R * grow, Rz = R * 1.45, GM = G * Mc;
+      // matter heaped on the main body, touching it and turning with it, is part of it and not "in orbit"
+      let L = 0, I = 0;
+      const inner = new Uint8Array(n), stack = [], open = [];
+      for (let i = 0; i < n; i++) {
+        if (!alive[i]) continue;
+        const x = px[i] - cx, y = py[i] - cy, d2 = x * x + y * y;
+        if (d2 <= Rz * Rz) { inner[i] = 1; stack.push(i); if (d2 < R * R) { L += mass[i] * (x * (vy[i] - cvy) - y * (vx[i] - cvx)); I += mass[i] * d2; } }
+        else if (d2 < 9 * R * R) open.push(i);
+      }
+      const turn = I > 0 ? L / I : 0;
+      for (const i of open) {
+        const x = px[i] - cx, y = py[i] - cy, u = vx[i] - cvx + turn * y, v = vy[i] - cvy - turn * x;
+        if (u * u + v * v > 0.12 * 2 * GM / Math.hypot(x, y)) inner[i] = 2;      // moving too fast to be resting there
+      }
+      while (stack.length && open.length) {
+        const i = stack.pop();
+        if ((px[i] - cx) ** 2 + (py[i] - cy) ** 2 < R * R) continue;
+        for (let k = open.length - 1; k >= 0; k--) {
+          const j = open[k];
+          if (inner[j]) { if (inner[j] === 2) { open[k] = open[open.length - 1]; open.pop(); } continue; }
+          const reach = (s.rad[i] + s.rad[j]) * 1.2, dx = px[i] - px[j], dy = py[i] - py[j];
+          if (dx * dx + dy * dy < reach * reach) { inner[j] = 1; stack.push(j); open[k] = open[open.length - 1]; open.pop(); }
+        }
+      }
       let merged = 0, falling = 0, orbit = 0;
       for (let i = 0; i < n; i++) {
         if (!alive[i] || !met(sim.bodies[body[i]])) continue;
         const x = px[i] - cx, y = py[i] - cy, u = vx[i] - cvx, v = vy[i] - cvy, d = Math.hypot(x, y);
-        if (d <= Rz) { merged += mass[i]; continue; }
+        if (inner[i] === 1) { merged += mass[i]; continue; }
         const e = 0.5 * (u * u + v * v) - GM / d;
         if (e >= 0) continue;
         const h = x * v - y * u, closest = h * h / GM / (1 + Math.sqrt(Math.max(0, 1 + 2 * e * h * h / (GM * GM))));
@@ -1194,7 +1342,7 @@
       b.vx = vx; b.vy = vy;
     }
 
-    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, spawn, aim, refresh, strike, addHole, momentum, gravityEnergy });
+    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, spawn, aim, refresh, skipAhead, addMoon, strike, addHole, momentum, gravityEnergy });
     return sim;
   }
 

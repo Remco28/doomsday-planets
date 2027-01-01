@@ -507,13 +507,6 @@
       float y = abs(v_c.y); if (y > 0.35 + 0.75 * n) discard;
       if (y < 0.10 + 0.30 * n) c = PAPER;
     }
-    else if (shape < 4.5) {                                                      // black hole: disc and torn swirl
-      float a = atan(v_c.y, v_c.x) / 6.2831853;
-      if (r < 0.30) { put(BLACK, 1.0, 249.0); return; }
-      float n = texture(u_noise, vec2(a * 2.0 + log(r) * 0.9 + u_boil * 0.06, log(r) * 0.35)).r;
-      if (r > 0.35 && n < 0.34 + 0.50 * r) discard;
-      c = r < 0.35 ? PAPER : r < 0.62 ? YELLOW : RED;
-    }
     else if (shape < 5.5) {                                                      // four-point star
       float k = pow(abs(v_c.x), 0.5) + pow(abs(v_c.y), 0.5); if (k > 1.0) discard;
     }
@@ -556,11 +549,22 @@
   /* ------------------------------------------------------------------ the print */
   const PRINT_FS = `#version 300 es
   precision highp float;
-  in vec2 v_uv; out vec4 o;
+  in vec2 v_at; out vec4 o;
   ${TONE}
   uniform sampler2D u_col, u_ink, u_noise;
   uniform vec2 u_res; uniform vec3 u_light; uniform float u_ss, u_reverse, u_clear, u_weight;
+  uniform vec3 u_holes[3];                         // where, and how big, in page pixels
+  vec2 bend(vec2 uv) {                             // gravity bends the light from whatever lies behind a black hole
+    vec2 px = uv * u_res, off = vec2(0.0);
+    for (int i = 0; i < 3; i++) {
+      vec3 h = u_holes[i]; if (h.z <= 0.0) continue;
+      vec2 d = px - h.xy; float l = max(length(d), 1.0);
+      off -= d / l * min(h.z * 2.6, h.z * h.z * 2.6 / l) * smoothstep(h.z * 9.0, h.z * 2.0, l);
+    }
+    return (px + off) / u_res;
+  }
   void main() {
+    vec2 v_uv = bend(v_at);
     vec2 texel = 1.0 / (u_res * u_ss), css = 1.0 / u_res;
     vec2 px = v_uv * u_res;
     vec4 me = texture(u_ink, v_uv);
@@ -595,6 +599,53 @@
     float alpha = u_clear > 0.5 ? (id > 0.5 || me.a > 0.5 && dot(c, vec3(1.0)) > 0.3 ? 1.0 : 0.0) : 1.0;
     o = vec4(c * alpha, alpha);
   }`;
+  /* A black hole as it would look with a thin hot disc round it. The black middle lets no light out. The
+   * near side of the disc crosses in front; light from the far side is bent up and over the top, and a
+   * little comes round underneath. The side turning toward you looks brighter. */
+  const HOLE_VS = `#version 300 es
+  uniform vec2 u_res, u_at; uniform float u_r; out vec2 v_p;
+  void main() {
+    vec2 c = vec2((gl_VertexID & 1) * 2 - 1, (gl_VertexID >> 1) * 2 - 1) * 3.7;
+    v_p = c; gl_Position = vec4((u_at + c * u_r) / u_res * 2.0 - 1.0, 0.0, 1.0);
+  }`;
+  const HOLE_FS = `#version 300 es
+  precision highp float;
+  in vec2 v_p; out vec4 o;
+  ${TONE}
+  uniform sampler2D u_noise; uniform float u_r, u_boil;
+  vec3 fire(float t, float side, float ang, float ring) {       // t: 0 at the inner edge, 1 at the outer
+    t += 0.15 * side;
+    float streak = texture(u_noise, vec2(ang * 0.55 + u_boil * 0.09, ring * 1.35)).r;
+    if (streak > 0.63 && t > 0.14) return BLACK;
+    return t < 0.15 ? PAPER : t < 0.52 + 0.3 * (streak - 0.4) ? YELLOW : RED;
+  }
+  vec4 look(vec2 p) {
+    float r = length(p);
+    vec2 q = mat2(0.951, 0.309, -0.309, 0.951) * p;             // the disc leans
+    float side = clamp(q.x / 2.2, -1.0, 1.0);
+    float e = length(vec2(q.x, q.y / 0.25)), ang = atan(q.y / 0.25, q.x);
+    float torn = texture(u_noise, vec2(ang * 0.8 + u_boil * 0.09, 0.3)).g, edge = 2.55 + 1.1 * torn;
+    bool disc = e > 1.45 && e < edge;
+    if (disc && q.y < 0.0) return vec4(fire((e - 1.45) / 1.6, side, ang, e), 1.0);
+    if (r < 1.0) return vec4(BLACK, 1.0);
+    if (r < 1.0 + max(0.09, 1.3 / u_r)) return vec4(PAPER, 1.0);              // light that circled the hole
+    float a = atan(q.y, q.x), up = q.y / r;
+    float wide = up > 0.0 ? 0.30 + 0.42 * up : 0.16;
+    float in0 = 1.24, ragged = 0.10 * (texture(u_noise, vec2(a * 1.3 + u_boil * 0.07, 0.7)).r - 0.5);
+    if (r > in0 && r < in0 + wide + ragged) return vec4(fire((r - in0) / 0.72, side, a, r), 1.0);
+    if (disc) return vec4(fire((e - 1.45) / 1.6, side, ang, e), 1.0);
+    return vec4(BLACK, r < in0 ? 1.0 : 0.0);
+  }
+  void main() {
+    vec4 c = look(v_p);
+    if (c.a < 0.5) {                                             // a pen line round the whole shape
+      float w = 2.0 / u_r; bool near = false;
+      for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; if (look(v_p + vec2(cos(a), sin(a)) * w).a > 0.5) near = true; }
+      if (!near) discard;
+      c = vec4(BLACK, 1.0);
+    }
+    o = vec4(c.rgb, 1.0);
+  }`;
   const COPY_FS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o; uniform sampler2D u_src;
@@ -611,7 +662,7 @@
       planet: H.program(PLANET_VS, PLANET_FS), rock: H.program(ROCK_VS, ROCK_FS),
       field: H.program(FIELD_VS, FIELD_FS), blob: H.program(FULL_VS, BLOB_FS), burst: H.program(FULL_VS, BURST_FS),
       mark: H.program(MARK_VS, MARK_FS), line: H.program(LINE_VS, LINE_FS), sky: H.program(FULL_VS, SKY_FS),
-      print: H.program(FULL_VS, PRINT_FS), copy: H.program(FULL_VS, COPY_FS)
+      print: H.program(FULL_VS.replace(/v_uv/g, 'v_at'), PRINT_FS), hole: H.program(HOLE_VS, HOLE_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
     const { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
@@ -717,7 +768,7 @@
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
     }
 
-    const DOT = 0, RING = 1, SLIVER = 2, BEAM = 3, HOLE = 4, STAR = 5, AIR = 6;
+    const DOT = 0, RING = 1, SLIVER = 2, BEAM = 3, STAR = 5, AIR = 6;
     function mark(shape, x, y, ax, ay, w, color, amount = 1, id = 0, seed = 0) {
       if (markN * 12 + 12 > markData.length) { const big = new Float32Array(markData.length * 2); big.set(markData); markData = big; }
       const k = markN++ * 12;
@@ -932,12 +983,20 @@
         if (anti) mark(STAR, x, y, 0, 0, Math.max(size * 3.4, 17 * px), C.paper, 1, 247);
         else mark(DOT, x, y, 0, 0, size, MATS[0], 1, 247);
       }
-      for (const q of view.holes) mark(HOLE, q.x, q.y, 0, 0, Math.max(q.rc * 4.4, 30 * px), C.paper, 1, 248);
       flush(view);
+      const holes = view.holes.slice(-3).map(q => { const [x, y] = at(q.x, q.y); return [x, Hh - y, Math.max(12, q.rc * 1.3 * zoom)]; });
 
       /* print */
       const to = sheet || { fb: null, w: canvas.width, h: canvas.height };
-      print(plate, to, W, Hh, ss, view.reverse ? 1 : 0, 0, 1);
+      print(plate, to, W, Hh, ss, view.reverse ? 1 : 0, 0, 1, holes);
+      if (holes.length) {
+        const u = P.hole.u;
+        gl.useProgram(P.hole.p);
+        bind(0, smoothTex); gl.uniform1i(u.u_noise, 0);
+        gl.uniform2f(u.u_res, W, Hh); gl.uniform1f(u.u_boil, view.boil || 0);
+        gl.bindVertexArray(empty);
+        for (const [x, y, size] of holes) { gl.uniform2f(u.u_at, x, y); gl.uniform1f(u.u_r, size); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+      }
       if (sheet) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, canvas.width, canvas.height);
@@ -950,7 +1009,8 @@
       ctx.clearRect(0, 0, W, Hh);
     }
 
-    function print(from, to, w, h, density, reverse, clear, weight) {
+    const holeU = new Float32Array(9);
+    function print(from, to, w, h, density, reverse, clear, weight, holes = []) {
       const u = P.print.u;
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
       gl.viewport(0, 0, to.w, to.h);
@@ -959,6 +1019,7 @@
       gl.uniform1i(u.u_col, 0); gl.uniform1i(u.u_ink, 1); gl.uniform1i(u.u_noise, 2);
       gl.uniform2f(u.u_res, w, h); gl.uniform3fv(u.u_light, LIGHT); gl.uniform1f(u.u_ss, density);
       gl.uniform1f(u.u_reverse, reverse); gl.uniform1f(u.u_clear, clear); gl.uniform1f(u.u_weight, weight);
+      holeU.fill(0); holes.forEach((q, i) => holeU.set(q, i * 3)); gl.uniform3fv(u.u_holes, holeU);
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }

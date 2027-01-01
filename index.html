@@ -77,9 +77,13 @@ sup, sub { font-size: .68em; line-height: 0; }
 .two { grid-template-columns: 1fr 1fr; }
 .nav { grid-template-columns: repeat(3, 1fr); }
 .link { display: grid; place-items: center; font-weight: 700; }
-.slide { display: grid; grid-template-columns: max-content minmax(0, 1fr) 106px; align-items: center; gap: 10px; }
+.slide { display: grid; grid-template-columns: max-content minmax(0, 1fr) 24px 98px; align-items: center; gap: 7px; }
 .slide label { font-weight: 700; white-space: nowrap; width: 108px; }
 .slide .measure { text-align: right; }
+.undo, #strip .undo { width: 24px; height: 24px; min-height: 0; padding: 2px; border: var(--thin); display: grid; place-items: center; visibility: hidden; }
+.undo.on, #strip .undo.on { visibility: visible; }
+.undo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; display: block; }
+.field .top .undo { margin-left: auto; align-self: center; }
 .seg { display: flex; }
 .seg button { flex: 1; padding-inline: 4px; margin-left: -2px; }
 .seg button:first-child { margin-left: 0; }
@@ -196,6 +200,8 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     </div>
 
     <div class="pane" id="p-rules">
+      <button class="wide" id="bDefaults">Put every slider back</button>
+      <p class="quiet" style="margin-top:6px">Your worlds stay as you picked them. Each slider you have moved also gets its own small back arrow.</p>
       <h3>The laws of this universe</h3>
       <div class="field"><div class="top"><label for="sGravity">Gravity</label><span class="measure" id="vGravity">1.00×</span></div>
         <input type="range" id="sGravity" min="0" max="3" step="0.05" value="1"><p class="quiet">Turn it to zero in the middle of a crash and everything leaves in straight lines.</p></div>
@@ -504,6 +510,34 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   $('sElastic').oninput = e => { sim.settings.elasticity = +e.target.value; $('vElastic').textContent = (+e.target.value).toFixed(2); };
   [$('sGravity'), $('sElastic')].forEach(fill);
 
+  /* ---------- a small back arrow beside every slider that has been moved ---------- */
+  const UNDO = [
+    ['sApproach', () => 'approach', d => d.approach], ['sAngle', () => 'angle', d => d.angle], ['sDist', () => 'dist', d => d.dist], ['sStagger', () => 'stagger', d => d.stagger],
+    ['sGravity', () => 'gravity', d => d.gravity], ['sElastic', () => 'elasticity', d => d.elasticity], ['sMass', () => ['mass', slot], d => d.mass[slot]], ['sPower', () => ['power', weapon], d => d.power[weapon]]
+  ].map(([id, what, want]) => {
+    const s = $(id), name = document.querySelector(`label[for=${id}]`), b = document.createElement('button');
+    b.className = 'undo';
+    b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5.2 5.2 0 1 0 2-4.1M5.6 0.8 4.6 4.3 8.2 5"/></svg>';
+    b.onclick = () => app.restore(what());
+    const out = s.closest('.slide') ? s.nextElementSibling : name.nextElementSibling;
+    if (out) out.before(b); else name.after(b);
+    return () => {
+      const moved = Math.abs(want(app.settings()) - want(app.defaults())) > 1e-6, say = `Put ${name.textContent.replace(/^./, c => c.toLowerCase())} back`;
+      b.classList.toggle('on', moved); b.title = say; b.setAttribute('aria-label', say);
+    };
+  });
+  const syncUndo = () => UNDO.forEach(f => f());
+  document.addEventListener('input', syncUndo);
+  document.addEventListener('click', syncUndo);
+  app.on('loaded', () => setTimeout(syncUndo));
+  app.on('restored', () => {
+    syncSliders(); renderWeapon(); renderSlots();
+    setSlider($('sGravity'), sim.settings.gravity); $('vGravity').textContent = `${sim.settings.gravity.toFixed(2)}×`;
+    setSlider($('sElastic'), sim.settings.elasticity); $('vElastic').textContent = sim.settings.elasticity.toFixed(2);
+    syncUndo();
+  });
+  $('bDefaults').onclick = () => app.restore();
+
   const syncOpts = () => all('[data-opt]').forEach(c => { c.setAttribute('role', 'checkbox'); c.setAttribute('aria-checked', !!opts[c.dataset.opt]); });
   const toggleOpt = k => { opts[k] = !opts[k]; if (k === 'freeze' && opts[k]) state.frozeThisRun = false; syncOpts(); };
   all('[data-opt]').forEach(c => c.onclick = () => toggleOpt(c.dataset.opt));
@@ -721,7 +755,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       const b = sim.bodies[i];
       if (!b) return;
       const air = b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? `, ${Math.round(b.atm * 100)}% of its air` : '';
-      row.lastElementChild.textContent = b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : `${Math.round(b.intact * 100)}% whole${air}`;
+      row.lastElementChild.textContent = b.sinkingInto ? 'sunk in' : b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : `${Math.round(b.intact * 100)}% whole${air}`;
       row.setAttribute('aria-pressed', app.cam.follow === b.id);
     });
   }
@@ -755,7 +789,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     });
     c.fillStyle = BLACK; c.font = `700 26px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('Total', 16, 12);
     c.fillStyle = MAGENTA; letter(c, r.total === 0 ? 'zero: they cancel out' : `${formatSci(r.total)} kg·m/s`, 92, 10, 800, 30);
-    put($('momNote'), r.delivered > 0 ? `Weapons, cannons or new arrivals brought in ${formatSci(r.delivered)} kg·m/s. Without that, the total has not changed.`
+    put($('momNote'), r.skipped ? 'The jump ahead left out the rubble that flew away, along with the momentum it carried.' : r.delivered > 0 ? `Weapons, cannons or new arrivals brought in ${formatSci(r.delivered)} kg·m/s. Without that, the total has not changed.`
       : `Ignore direction and the sizes add up to ${formatSci(r.sumOfSizes)} kg·m/s. Direction is what makes them cancel.`);
   }
 
@@ -813,12 +847,14 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       }
       weight = Math.max(0, weight) * sim.settings.gravity;
     }
-    const looming = state.running && !sim.impacted && widest > 24;
+    // nobody is left to look up once their world has been hit, torn apart or swallowed
+    const gone = sim.impacted || !me || me.destroyed || me.absorbed || me.intact < 0.5;
+    const looming = state.running && !gone && widest > 24;
     if (looming) groundUntil = state.time + 2.6;
     const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && !pane;
     box.classList.toggle('show', show);
     if (!show) return;
-    const c = $('sky').getContext('2d'), W = 700, H = 360, def = me.def, gone = sim.impacted, red = widest > 62;
+    const c = $('sky').getContext('2d'), W = 700, H = 360, def = me.def, red = widest > 62;
     c.fillStyle = gone ? INK.yellow : red ? INK.red : SKY[me.type]; c.fillRect(0, 0, W, H);
     if (gone) {                            // the sky tears open
       c.fillStyle = INK.red;

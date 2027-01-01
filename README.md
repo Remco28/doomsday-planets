@@ -25,6 +25,7 @@ python3 -m http.server
 - Fire a kinetic impactor, an antimatter charge or a rogue mini black hole at a planet.
 - Watch the momentum panel: energy changes form, total momentum doesn't.
 - Slide gravity to zero in the middle of a crash.
+- Moved a slider by mistake? Press the small back arrow beside it (**Reset** on the phone), or put them all back from **Rules** or **Lab**.
 - Open **Data** on the phone, or **Physics** on the desktop, for live momentum and energy.
 - Shift+drag on the desktop page to sling a new world in.
 

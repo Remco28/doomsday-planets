@@ -33,6 +33,7 @@ Planets add at most three flat inks of their own.
   - Broken chunks are lumps with chipped edges and worn corners. The surface mesh must never show as straight-sided slabs or triangles.
   - Loose rock is gray or brown. White billows are for ice worlds only.
   - Escaping air is a few thin pale streaks. An atmosphere is thinner than an eggshell at this scale.
+  - A black hole is solid black with a thin white ring of light. Its leaning disc passes in front below and is bent up over the top, in flat white, yellow and red. Whatever lies behind it is pulled out of shape. Its name goes underneath.
   - No shock rings in empty space: there is nothing for them to travel through.
 - Color plates sit very slightly out of register with the black.
 - Effects are drawn "on twos" (about 12 drawings a second). Physics stays smooth.
@@ -41,7 +42,9 @@ Planets add at most three flat inks of their own.
 ### Layout
 - The picture fills the page inside a white gutter. One control strip runs below it.
 - One drawer opens at a time. Physics panels appear at a freeze or on request.
-- Words must match what happens. Captions, forecast and results come from the same outcome, and nothing is called "in orbit" if it is falling back.
+- Words must match what happens. Captions, forecast and results come from the same outcome, and nothing is called "in orbit" if it is falling back or still touching the planet.
+- A jump in time, or anything staged instead of calculated, says so in its caption.
+- Every slider can be undone. A small back arrow appears beside one that has been moved (a RESET button on the phone), and one button puts them all back.
 - Square corners, black rules. No floating cards, glass, gradients, shadows, pills or emoji.
 
 ### Type

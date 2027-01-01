@@ -82,12 +82,15 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 - A black hole's capture zone is enormously exaggerated: one Earth mass has a real horizon of about 9 mm.
 - The plasma cannons are fiction.
 - Cooling is hugely sped up.
+- "In orbit" counts only matter that is clear of the main world. Anything still touching it and turning with it counts as part of it.
 
 ## The story scenes
 
 These are set up to show a real idea, and tuned until the simulation does it.
 
-- **Birth of the Moon.** A Theia of 1.6 Mars masses clips an Earth that already spins in about five hours. Most of the rubble falls back, and about 3 to 7% is still in orbit at the end. The real Moon is 1.2% of Earth's mass.
+- **Birth of the Moon.** A Theia of 1.6 Mars masses clips an Earth that already spins in about nine hours. Most of Theia sinks in, and about 4 to 7% of all the matter is left in orbit, as rubble and loose clumps. The real Moon is 1.2% of Earth's mass.
+  - *Calculated:* the fall, the hit, the sinking and the rubble. Rock this large flows, so once a much smaller rocky world has come to rest on a bigger one it loses its stiffness, spreads downhill and is added to the bigger world. Its mass and momentum are carried over. How fast it sinks is chosen for the screen.
+  - *Staged:* everything after the words "Many years later". The ring of grains gathering into a Moon is an animation, and the finished Moon is then placed on a round orbit at 3.6 Earth radii, about 16 times closer than today. Most studies expect this to take months or years. A [2022 study](https://arxiv.org/abs/2210.01814) found that a moon could also be thrown straight into orbit within hours. At this game's pace, even one year would take about eleven hours to watch.
 - **Who tipped Uranus?** Uranus starts upright, without rings. The hit by a world of three Earth masses swings its pole nearly toward you. The real planet is tipped by 98 degrees. The exact angle here is a product of the flat plane.
 - **Mercury's lost mantle.** A young Mercury of 2.25 times today's mass and about 28% iron is hit head-on. What is left is about 40 to 50% iron. The real Mercury is about 70% iron, so the toy shows the direction, not the full result.
 - **Jupiter takes a hit.** The two bodies are as big as the Moon so that you can see them. The pieces of Shoemaker-Levy 9 were only about a kilometer wide.

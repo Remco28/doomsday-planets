@@ -352,6 +352,8 @@
     }
   });
   if (!app) { $('nogl').style.display = 'grid'; return; }
+  app.on('broken', why => { $('nogl').textContent = why; $('nogl').style.display = 'grid'; });
+  app.on('mended', () => { $('nogl').style.display = 'none'; });
   const { sim, cfg, cam, opts, state } = app;
   window.__lab = app;
   opts.roche = false; opts.trails = false; opts.grid = true;
@@ -376,7 +378,7 @@
   const portraits = {};
   function portrait(type, s = 2) {
     const N = 28;
-    if (!portraits[type]) {
+    if (!portraits[type] || !portraits[type].done) {
       const c = el('canvas'); c.width = c.height = N;
       const ctx = c.getContext('2d');
       ctx.imageSmoothingQuality = 'high';
@@ -388,6 +390,7 @@
         d[i + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
+      c.done = app.renderer.painted(type);
       portraits[type] = c;
     }
     const copy = el('canvas', 'px'), k = Math.round(s * DPR);
@@ -695,6 +698,11 @@
   app.start('triple', false);
   write($('bPlay'), 'POWER ON', 2);
   $('powerArt').appendChild(portrait('earth', 4));
+  // worlds are painted in the background, so their portraits may arrive a moment later
+  app.on('painted', type => {
+    if (type === 'earth') $('powerArt').replaceChildren(portrait('earth', 4));
+    if (sheet === 'worlds' && !document.querySelector('#sheet input:active')) renderSheet();
+  });
   function powerOn() {
     const d = $('device');
     d.classList.remove('off'); d.classList.add('waking');

@@ -48,11 +48,13 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 | Made of | In the sim | Real-world basis |
 |---|---|---|
 | Rock and iron | Cracks, throws fragments, melts into glowing magma; dense iron holds together longer | Giant impacts melt and partly vaporize rock; silicate vapor matters above roughly 7 km/s |
+| The wreck afterward | A red and yellow molten mass with dark seared crust, pulling itself back into a ball | A 2026 model of two Earth-sized worlds colliding finds a glow of roughly 2,000 to 3,000 K a day later, inside a very large cloud of rock vapor. The cloud is left out here because it would hide everything |
 | Ice | Flashes to expanding blue-white vapor at much lower energy | Ices start vaporizing at impact speeds of a few km/s |
 | Gas | No cracks or craters: it splashes, ripples and wobbles; small bodies are swallowed and leave a dark scar | Comet Shoemaker-Levy 9 hit Jupiter at about 60 km/s in July 1994 and left dark marks for months |
 | Atmospheres | A percentage is blown away on impact | Formula from Kegerreis et al. 2020 |
 
 - [Vaporization in impacts](https://arxiv.org/abs/2502.04787)
+- Glow after a giant impact: [Blinding Lights, 2026 preprint](https://arxiv.org/abs/2610.08273)
 - [NASA on Shoemaker-Levy 9](https://science.nasa.gov/science-research/planetary-science/the-lasting-impacts-comet-shoemaker-levy-9/)
 - Collision outcomes (merge, hit-and-run, disruption): [Leinhardt & Stewart 2012](https://arxiv.org/pdf/1109.4588)
 - Atmosphere loss: [Kegerreis et al. 2020](https://arxiv.org/abs/2007.04321). *X ≈ 0.64 [(v_c/v_esc)² (M_i/M_tot)^½ (ρ_i/ρ_t)^½ f_M(b)]^0.65*

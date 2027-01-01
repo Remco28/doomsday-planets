@@ -176,6 +176,31 @@
 
   const templateCache = new Map();
 
+  // Delaunay triangulation (Bowyer and Watson): the one with the fewest long, thin triangles
+  function delaunay(px, py, n) {
+    const x = [...px.subarray(0, n), -1e3, 1e3, 0], y = [...py.subarray(0, n), -1e3, -1e3, 1e3];
+    const make = (a, b, c) => {
+      if ((x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]) < 0) [b, c] = [c, b];
+      const bx = x[b] - x[a], by = y[b] - y[a], cx = x[c] - x[a], cy = y[c] - y[a], d = 2 * (bx * cy - by * cx) || 1e-12;
+      const ux = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / d, uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / d;
+      return { v: [a, b, c], x: x[a] + ux, y: y[a] + uy, r2: ux * ux + uy * uy };
+    };
+    let list = [make(n, n + 1, n + 2)];
+    for (let i = 0; i < n; i++) {
+      const edges = new Map(), keep = [];
+      for (const t of list) {
+        if ((x[i] - t.x) ** 2 + (y[i] - t.y) ** 2 >= t.r2) { keep.push(t); continue; }
+        for (let e = 0; e < 3; e++) {
+          const a = t.v[e], b = t.v[(e + 1) % 3], key = Math.min(a, b) * 4096 + Math.max(a, b);
+          if (edges.has(key)) edges.delete(key); else edges.set(key, [a, b]);
+        }
+      }
+      for (const [a, b] of edges.values()) keep.push(make(a, b, i));
+      list = keep;
+    }
+    return list.map(t => t.v).filter(v => v.every(i => i < n));
+  }
+
   /* Builds a calm, settled planet once: ring lattice, then relaxed under its own gravity. */
   function buildTemplate(type, massScale, detail) {
     const key = `${type}|${massScale.toFixed(2)}|${detail}`;
@@ -258,35 +283,9 @@
       if (it < 2) scale *= f;
     }
 
-    // Triangles between neighbouring rings, used to draw the planet surface
-    const tris = [];
-    for (let j = 0; j < 6; j++) tris.push(0, 1 + j, 1 + ((j + 1) % 6));
-    for (let k = 2; k <= rings; k++) {
-      const a0 = ringStart[k - 1], an = 6 * (k - 1), b0 = ringStart[k], bn = 6 * k;
-      let i = 0, j = 0;
-      // start the walk at the outer point closest in angle to the first inner point
-      let best = 0, bd = 9;
-      for (let q = 0; q < bn; q++) {
-        const d = Math.abs(Math.atan2(Math.sin(pts[b0 + q].ang - pts[a0].ang), Math.cos(pts[b0 + q].ang - pts[a0].ang)));
-        if (d < bd) { bd = d; best = q; }
-      }
-      const angA = q => pts[a0].ang + (q / an) * Math.PI * 2;
-      const angB = q => {
-        let v = pts[b0 + best].ang + (q / bn) * Math.PI * 2;
-        if (v - pts[a0].ang > Math.PI) v -= Math.PI * 2;
-        return v;
-      };
-      while (i < an || j < bn) {
-        const ia = a0 + (i % an), jb = b0 + ((best + j) % bn);
-        if (j < bn && (i >= an || angB(j + 1) <= angA(i + 1))) {
-          tris.push(ia, jb, b0 + ((best + j + 1) % bn));
-          j++;
-        } else {
-          tris.push(ia, jb, a0 + ((i + 1) % an));
-          i++;
-        }
-      }
-    }
+    // Triangles between neighbouring particles, used to draw the planet surface. Slivers along the
+    // rim are left out: the drawn skirt covers them.
+    const tris = delaunay(s.px, s.py, N).filter(t => !t.every(i => i >= ringStart[rings])).flat();
     const rest = new Float32Array(tris.length), area = new Float32Array(tris.length / 3);
     for (let t = 0; t < tris.length; t += 3) {
       const [p, q, r] = [tris[t], tris[t + 1], tris[t + 2]];

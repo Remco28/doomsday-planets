@@ -16,8 +16,8 @@
       spark(x, y, vx, vy, temp, life, width = 1) {
         if (this.sparks.length < 900) this.sparks.push({ x, y, vx, vy, temp, life: 1, decay: 1 / life, width });
       },
-      puff(x, y, vx, vy, r, color, alpha, life, grow = 1.6) {
-        if (this.puffs.length < 220) this.puffs.push({ x, y, vx, vy, r, color, alpha, life: 1, decay: 1 / life, grow });
+      puff(x, y, vx, vy, r, color, alpha, life, grow = 1.6, air = false) {
+        if (this.puffs.length < 220) this.puffs.push({ x, y, vx, vy, r, color, alpha, life: 1, decay: 1 / life, grow, air });
       },
       wave(x, y, vr, alpha, color, warp = 1, r = 0.15) {
         this.waves.push({ x, y, r, vr, alpha, color, warp });
@@ -62,8 +62,8 @@
       emit(sprite, view) {
         const px = 1 / view.cam.zoom;
         for (const p of this.puffs) {
-          const a = p.alpha * Math.min(1, p.life * 1.6);
-          sprite(p.x, p.y, 0, 0, p.r, 0, p.color[0], p.color[1], p.color[2], a);
+          const a = p.alpha * Math.min(1, p.life * 1.6) * (p.air ? 0.5 : 1);
+          sprite(p.x, p.y, 0, 0, p.air ? Math.min(0.14, p.r) : p.r, 0, p.color[0], p.color[1], p.color[2], a);
         }
         for (const s of this.sparks) {
           const hot = s.temp > 6500;
@@ -114,7 +114,8 @@
   function create(options) {
     const { canvas, overlay } = options;
     const ink = !!options.ink;
-    const renderer = (ink ? Lab.ink : Lab.render).create(canvas, overlay, options.render || {});
+    const makeRenderer = () => (ink ? Lab.ink : Lab.render).create(canvas, overlay, { ...options.render, onPainted: type => emit('painted', type) });
+    let renderer = makeRenderer();
     if (!renderer) return null;
     const sim = Lab.sim.create({ detail: options.detail || 1 });
     const fx = createFx(), audio = Lab.audio.create();
@@ -528,8 +529,8 @@
         // the blast fans out sideways from the line joining the two worlds
         const ux = b.cx - a.cx, uy = b.cy - a.cy, ul = Math.hypot(ux, uy) || 1;
         const force = Math.min(1, 0.45 + 0.13 * Math.log10(1 + info.energyJ / 1e29)) * (Math.min(a.R, b.R) < 0.16 * Math.max(a.R, b.R) ? 0.45 : 1);
-        fx.burst({ x, y, ax: -uy / ul, ay: ux / ul, width: 0.5 + 0.35 * force, reach: reachWorld() * force,
-          cold: a.def.kind === 'ice' && b.def.kind === 'ice', hold: 0.9, life: 2.5, delay: beat(), main: true });
+        fx.burst({ x, y, ax: -uy / ul, ay: ux / ul, width: 0.5 + 0.35 * force, reach: reachWorld() * 0.85 * force,
+          cold: a.def.kind === 'ice' && b.def.kind === 'ice', hold: 0.55, life: 1.7, delay: beat(), main: true });
       }
       state.trauma = Math.min(1, state.trauma + 0.55);
       state.flash = Math.max(state.flash, Math.min(0.24, 0.07 + info.vKms * 0.004));
@@ -560,7 +561,7 @@
           const t = loss.body, ang = rand(0, 6.283), v = rand(0.3, 1.2);
           fx.puff(t.cx + Math.cos(ang) * t.R * 1.05, t.cy + Math.sin(ang) * t.R * 1.05,
             t.vx + Math.cos(ang) * v, t.vy + Math.sin(ang) * v, t.R * rand(0.12, 0.3),
-            t.def.atmosphere.color.map(c => c / 255), 0.28, rand(1.5, 3.5), 1.2);
+            t.def.atmosphere.color.map(c => c / 255), 0.28, rand(1.5, 3.5), 1.2, true);
         }
       }
       emit('banner', { title, sub, tone: 'bad' });
@@ -692,12 +693,26 @@
       audio.bed('hole-loop', on * (sim.holes.length ? 0.7 : 0));
     }
 
-    let last = null, uiTick = 0;
+    // A busy or upset graphics driver can take the picture away. Ask for it back and start over.
+    let lostTimer = 0, broken = false;
+    const giveUp = why => { broken = true; emit('broken', why); };
+    canvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault();
+      lostTimer = setTimeout(() => giveUp('The graphics chip stopped responding. Reload the page to try again.'), 6000);
+    });
+    canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lostTimer); broken = false; renderer = makeRenderer(); resize(); emit('mended'); });
+
+    let last = null, uiTick = 0, shown = false;
     function frame(now) {
+      root.requestAnimationFrame(frame);
+      if (broken) return;
       const dtReal = last === null ? 0.016 : Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
+      let ready = false;
+      try { ready = renderer.advance(!state.running); } catch (e) { console.error(e); return giveUp('This graphics driver could not draw the page. Try updating it, or another browser.'); }
+      if (!ready) return;
+      if (!shown) { shown = true; emit('ready'); }
       tick(dtReal);
-      root.requestAnimationFrame(frame);
     }
 
     function tick(dtReal) {
@@ -1004,7 +1019,7 @@
     on('loaded', () => { state.frozeThisRun = false; });
 
     const app = {
-      sim, renderer, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
+      sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
       weaponReadout, readouts, updateForecast, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },

@@ -26,6 +26,9 @@
   float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; } return s / 0.984; }
   `;
 
+  /* For the map painters. Loop lengths come from uniforms, because compilers (Microsoft's above
+   * all) otherwise write out every pass of every loop and can spend many seconds on it. */
+  const MAP_NOISE = 'uniform int u_six, u_one;' + NOISE3.replace('i < 6', 'i < u_six');
 
   const CAMERA = `
   uniform vec2 u_cam; uniform float u_zoom; uniform vec2 u_res; uniform vec2 u_shake;
@@ -38,26 +41,99 @@
   /* ------------------------------------------------------------------ GL helpers */
 
   function createContext(gl) {
-    function shader(type, src) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
-      return s;
-    }
+    /* Compiling can take seconds on some graphics drivers, and asking for the result too early
+     * freezes the page until it is done. So start a program here, and only look at it in settle(). */
+    const parallel = gl.getExtension('KHR_parallel_shader_compile');
     function program(vs, fs) {
       const p = gl.createProgram();
-      gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
-      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+      const parts = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s);
+        return s;
+      });
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
-      const u = {};
+      return { p, u: null, parts };
+    }
+    // true once the program can be used
+    function settle(prog) {
+      if (prog.u) return true;
+      const p = prog.p;
+      if (gl.isContextLost() || (parallel && !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        if (gl.isContextLost()) return false;
+        throw new Error('Shader: ' + [gl.getProgramInfoLog(p), ...prog.parts.map(s => gl.getShaderInfoLog(s))].filter(Boolean).join(' '));
+      }
+      prog.parts.forEach(s => gl.deleteShader(s));
+      prog.u = {};
       const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < n; i++) {
-        const info = gl.getActiveUniform(p, i);
-        const name = info.name.replace(/\[0\]$/, '');
-        u[name] = gl.getUniformLocation(p, name);
+        const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, '');
+        prog.u[name] = gl.getUniformLocation(p, name);
       }
-      return { p, u };
+      return true;
+    }
+    // for a whole set; without the parallel extension, one program per call so the page stays alive
+    function settleAll(set) {
+      for (const prog of Object.values(set)) {
+        if (prog.u) continue;
+        if (!settle(prog) || !parallel) return false;
+      }
+      return true;
+    }
+
+    /* Paints planet maps in the background: one small program per world, then one strip of the
+     * map per frame, so no single job is long enough to stall the graphics chip.
+     * make(key) starts a program, setup(prog, key) sets its uniforms, blank(key) is [r, g, b, a]. */
+    const STRIPS = 8;
+    function painter({ w, h, float = false, make, setup, blank, done }) {
+      const ready = {}, blanks = {}, jobs = [], fb = gl.createFramebuffer(), vao = gl.createVertexArray();
+      const request = key => { if (!ready[key] && !jobs.some(j => j.key === key)) jobs.push({ key, prog: make(key), strip: 0 }); };
+      function pump() {
+        const at = jobs.findIndex(j => {
+          try { return settle(j.prog); } catch (e) { console.error(e); j.failed = true; return true; }
+        });
+        if (at < 0) return;
+        const j = jobs[at];
+        if (j.failed) { ready[j.key] = plain(j.key); jobs.splice(at, 1); return; }
+        gl.activeTexture(gl.TEXTURE7);
+        if (!j.tex) j.tex = texture(w, h, { float, wrapS: gl.REPEAT });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, j.tex, 0);
+        gl.viewport(0, 0, w, h);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, j.strip * h / STRIPS, w, h / STRIPS);
+        gl.useProgram(j.prog.p);
+        gl.uniform1i(j.prog.u.u_six, 6); gl.uniform1i(j.prog.u.u_one, 1);
+        setup(j.prog, j.key);
+        gl.bindVertexArray(vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.SCISSOR_TEST);
+        if (++j.strip === STRIPS) {
+          gl.activeTexture(gl.TEXTURE7);
+          gl.bindTexture(gl.TEXTURE_2D, j.tex);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+          gl.deleteProgram(j.prog.p);
+          ready[j.key] = j.tex;
+          jobs.splice(at, 1);
+          done(j.key);
+        }
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      function plain(key) {
+        if (!blanks[key]) {
+          gl.activeTexture(gl.TEXTURE7);
+          blanks[key] = texture(1, 1, { data: new Uint8Array(blank(key)) });
+          gl.activeTexture(gl.TEXTURE0);
+        }
+        return blanks[key];
+      }
+      return {
+        request, pump, has: key => !!ready[key], get busy() { return jobs.length > 0; },
+        // the finished map, or flat color until it is done
+        get(key) { if (!ready[key]) request(key); return ready[key] || plain(key); }
+      };
     }
     function texture(w, h, { float = false, filter = gl.LINEAR, wrapS = gl.CLAMP_TO_EDGE, wrapT = gl.CLAMP_TO_EDGE, data = null } = {}) {
       const t = gl.createTexture();
@@ -92,7 +168,7 @@
       gl.bindVertexArray(null);
       return { vao, buf, stride };
     }
-    return { shader, program, texture, target, stream };
+    return { program, settleAll, painter, texture, target, stream };
   }
 
   function tiltMatrix(def) {
@@ -364,5 +440,5 @@
     return { verts, count: idx.length };
   }
 
-  Lab.gl = { LIGHT, FULL_VS, NOISE3, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb, gridLines, createGeometry };
+  Lab.gl = { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb, gridLines, createGeometry };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

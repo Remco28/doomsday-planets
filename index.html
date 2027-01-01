@@ -40,6 +40,7 @@ h3 { font-size: 16px; font-weight: 800; margin: 20px 0 7px; }
 #picture { position: relative; border: var(--rule); background: var(--black); overflow: hidden; min-height: 0; }
 #picture canvas.layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #overlay { touch-action: none; }
+#loading { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px; pointer-events: none; }
 #nogl { display: none; position: absolute; inset: 0; background: var(--paper); place-items: center; padding: 40px; text-align: center; font-size: 20px; z-index: 5; }
 
 /* caption boxes sit in the corners of the picture, as on a comic page */
@@ -162,6 +163,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <div><span id="gWhat">Width across the sky</span><b class="measure" id="gFill"></b></div>
     </div>
     <div class="corner" id="speed"><small id="speedWhat">Fastest closing speed</small><b id="speedNow">0.0 km/s</b></div>
+    <div id="loading">Inking the page…</div>
     <div id="nogl">This needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration turned on.</div>
   </section>
 
@@ -330,6 +332,9 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     }
   });
   if (!app) { $('nogl').style.display = 'grid'; return; }
+  app.on('ready', () => { $('loading').style.display = 'none'; });
+  app.on('broken', why => { $('nogl').textContent = why; $('nogl').style.display = 'grid'; });
+  app.on('mended', () => { $('nogl').style.display = 'none'; });
   const { sim, cfg, opts, state, audio } = app;
   Object.assign(opts, { grid: false, roche: false, ground: true });
   window.__lab = app;
@@ -393,6 +398,12 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     $('picker').appendChild(b);
   }
   let pickerDrawn = false;
+  // worlds are inked in the background, so their portraits may arrive a moment later
+  app.on('painted', type => {
+    if (!pickerDrawn) return;
+    for (const b of $('picker').children) if (b.dataset.type === type) portrait(b.firstChild, type, 108);
+    if (cfg.slots.some(s => s.type === type)) renderSlots();
+  });
   const rebuild = () => { leaveCover(); app.build(state.running); };
 
   function renderSlots() {

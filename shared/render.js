@@ -4,7 +4,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER, MATERIALS } = Lab.data;
-  const { LIGHT, FULL_VS, NOISE3, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb } = Lab.gl;
+  const { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb } = Lab.gl;
 
 
   const PALETTE = ('050816 0b1030 131c52 24378c 2156c8 3d8bf0 7cc4ff d4f1ff 1c7a8c 58c9c8 a6ece2 1d6b34 4caf3a a5d84a ' +
@@ -42,17 +42,18 @@
   /* ------------------------------------------------------------------ shaders */
 
   // Paints one equirectangular surface map per world, once, at start-up
-  const GEN_FS = `#version 300 es
+  const GEN_FS = type => `#version 300 es
+  #define TYPE ${type}
   precision highp float;
   in vec2 v_uv;
   out vec4 o;
-  uniform int u_type; uniform sampler2D u_coast;
-  ${NOISE3}
+  uniform sampler2D u_coast;
+  ${MAP_NOISE}
   // returns (bowl, rim, random) for a field of craters
   vec3 craters(vec3 p, float freq, float density) {
     vec3 q = p * freq, cell = floor(q);
     float bowl = 0.0, rim = 0.0, rnd = 0.0;
-    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    for (int x = -u_one; x <= u_one; x++) for (int y = -u_one; y <= u_one; y++) for (int z = -u_one; z <= u_one; z++) {
       vec3 c = cell + vec3(x, y, z);
       vec3 h = hash3(c);
       if (hash(c + 5.5) > density) continue;
@@ -79,7 +80,7 @@
     float alpha = 0.0;
     float al = abs(lat) / 1.5708;
 
-    if (u_type == 0) {                         // Mercury
+    #if TYPE == 0                         // Mercury
       float n = fbm(p * 3.0), m = fbm(p * 9.0);
       col = mix(vec3(0.30, 0.27, 0.25), vec3(0.62, 0.57, 0.51), smoothstep(0.3, 0.72, n));
       col *= 0.85 + 0.3 * m;
@@ -87,12 +88,12 @@
       col *= 1.0 - 0.22 * a.x - 0.18 * b.x - 0.14 * c.x;
       col += 0.20 * a.y + 0.16 * b.y + 0.10 * c.y;
       col += vec3(0.22) * smoothstep(0.62, 0.9, fbm(p * 14.0)) * smoothstep(0.55, 0.75, fbm(p * 2.0 + 4.0));
-    } else if (u_type == 1) {                  // Venus: cloud tops
+    #elif TYPE == 1                  // Venus: cloud tops
       vec3 w = vec3(fbm(p * 2.0), fbm(p * 2.0 + 5.2), fbm(p * 2.0 + 9.1)) - 0.5;
       float t = fbm(vec3(p.x * 2.0, (p.y + 0.35 * w.y + 0.2 * abs(p.x)) * 7.0, p.z * 2.0) + w * 2.0);
       col = mix(vec3(0.80, 0.52, 0.24), vec3(0.99, 0.90, 0.66), smoothstep(0.28, 0.70, t));
       col = mix(col, vec3(1.0, 0.96, 0.84), smoothstep(0.55, 0.9, fbm(p * 5.0 + w * 3.0)) * 0.6);
-    } else if (u_type == 2) {                  // Earth
+    #elif TYPE == 2                  // Earth
       float h = fbm(p * 5.0) - 0.5;
       float land = smoothstep(0.45, 0.55, texture(u_coast, vec2(v_uv.x + 0.5, v_uv.y)).r);
       float shelf = textureLod(u_coast, vec2(v_uv.x + 0.5, v_uv.y), 3.5).r;
@@ -105,7 +106,7 @@
       float cold = lat < 0.0 ? 0.74 : 0.80;
       col = mix(col, vec3(0.93, 0.97, 1.0), smoothstep(cold, cold + 0.02, al + 0.12 * h));
       alpha = 1.0;
-    } else if (u_type == 3) {                  // Moon
+    #elif TYPE == 3                  // Moon
       float n = fbm(p * 5.0);
       col = vec3(0.58, 0.57, 0.56) * (0.8 + 0.4 * n);
       float maria = smoothstep(0.52, 0.60, fbm(p * 1.6 + 8.0)) * smoothstep(-0.2, 0.5, p.z + 0.4 * p.x);
@@ -118,7 +119,7 @@
       float ang = atan(d.y, d.x), r = length(d);
       float ray = pow(noise(vec3(ang * 14.0, 1.0, 2.0)), 5.0) * exp(-r * 1.8) * smoothstep(0.08, 0.2, r);
       col += vec3(0.7) * ray + vec3(0.35) * smoothstep(0.09, 0.05, r);
-    } else if (u_type == 4) {                  // Mars
+    #elif TYPE == 4                  // Mars
       float n = fbm(p * 4.0);
       col = mix(vec3(0.62, 0.27, 0.12), vec3(0.85, 0.48, 0.24), smoothstep(0.3, 0.7, n));
       col = mix(col, vec3(0.33, 0.17, 0.12), smoothstep(0.52, 0.64, fbm(p * 2.4 + 21.0)) * 0.85);
@@ -130,7 +131,7 @@
       col = mix(col, vec3(0.24, 0.09, 0.06), canyon);
       float cap = smoothstep(0.80, 0.84, al + 0.12 * (fbm(p * 9.0) - 0.5));
       col = mix(col, vec3(0.97, 0.94, 0.92), cap);
-    } else if (u_type == 5) {                  // Jupiter
+    #elif TYPE == 5                  // Jupiter
       vec3 w = vec3(fbm(p * vec3(3.0, 9.0, 3.0)), fbm(p * vec3(3.0, 9.0, 3.0) + 4.0), fbm(p * vec3(3.0, 9.0, 3.0) + 8.0)) - 0.5;
       float y = p.y + 0.075 * w.x + 0.025 * (fbm(p * 20.0 + w * 4.0) - 0.5);
       col = bands(y * 2.6 + 0.35 * noise(vec3(y * 9.0, 0.0, 0.0)), vec3(0.93, 0.86, 0.74), vec3(0.72, 0.48, 0.30), vec3(0.96, 0.92, 0.84), vec3(0.62, 0.42, 0.31));
@@ -142,7 +143,7 @@
       float swirl = fbm(vec3(cos(atan(s.y, s.x) - r * 5.0) * 2.0, sin(atan(s.y, s.x) - r * 5.0) * 2.0, r * 5.0));
       col = mix(col, vec3(0.98, 0.92, 0.82), exp(-pow((r - 1.25) * 4.0, 2.0)) * 0.7);
       col = mix(col, mix(vec3(0.74, 0.27, 0.13), vec3(0.92, 0.52, 0.30), swirl), smoothstep(1.15, 0.8, r));
-    } else if (u_type == 6) {                  // Saturn
+    #elif TYPE == 6                  // Saturn
       float w = fbm(p * vec3(3.0, 10.0, 3.0)) - 0.5;
       float y = p.y + 0.03 * w;
       col = bands(y * 2.9, vec3(0.93, 0.82, 0.57), vec3(0.80, 0.65, 0.43), vec3(0.96, 0.89, 0.68), vec3(0.84, 0.71, 0.48));
@@ -151,12 +152,12 @@
       float hexr = length(p.xz) * cos(mod(ang, 1.0472) - 0.5236);
       col = mix(col, vec3(0.50, 0.56, 0.58), step(0.0, p.y) * smoothstep(0.34, 0.31, hexr));
       col = mix(col, vec3(0.72, 0.60, 0.42), smoothstep(0.75, 0.95, al));
-    } else if (u_type == 7) {                  // Uranus
+    #elif TYPE == 7                  // Uranus
       float y = p.y + 0.02 * (fbm(p * 5.0) - 0.5);
       col = mix(vec3(0.55, 0.82, 0.85), vec3(0.70, 0.91, 0.91), 0.5 + 0.5 * sin(y * 16.0) * 0.5);
       col = mix(col, vec3(0.86, 0.97, 0.96), smoothstep(0.5, 0.85, y));
       col *= 0.96 + 0.08 * fbm(p * vec3(2.0, 14.0, 2.0));
-    } else if (u_type == 8) {                  // Neptune
+    #elif TYPE == 8                  // Neptune
       vec3 w = vec3(fbm(p * 3.0), fbm(p * 3.0 + 6.0), fbm(p * 3.0 + 13.0)) - 0.5;
       float y = p.y + 0.06 * w.y;
       col = mix(vec3(0.09, 0.23, 0.70), vec3(0.24, 0.47, 0.93), 0.5 + 0.5 * sin(y * 11.0 + 1.0));
@@ -166,7 +167,7 @@
       col = mix(col, vec3(0.04, 0.09, 0.36), smoothstep(1.2, 0.6, r));
       float streak = smoothstep(0.58, 0.78, fbm(vec3(p.x * 3.0, y * 24.0, p.z * 3.0) + w * 4.0));
       col = mix(col, vec3(0.86, 0.93, 1.0), streak * smoothstep(0.6, 0.35, abs(abs(lat) - 0.5)) * 0.8);
-    } else {                                   // Earth's clouds
+    #else                                   // Earth's clouds
       vec3 w = vec3(fbm(p * 2.5), fbm(p * 2.5 + 14.0), fbm(p * 2.5 + 27.0)) - 0.5;
       float c = fbm(vec3(p.x, p.y * 2.2, p.z) * 2.6 + w * 3.2);
       c = smoothstep(0.47, 0.72, c + 0.06 * sin(lat * 9.0));
@@ -174,7 +175,7 @@
       alpha = c;
       o = vec4(col, alpha);
       return;
-    }
+    #endif
     o = vec4(clamp(col, 0.0, 1.0), alpha);
   }`;
 
@@ -528,7 +529,7 @@
     const H = createContext(gl);
 
     const P = {
-      gen: H.program(FULL_VS, GEN_FS), bg: H.program(FULL_VS, BG_FS),
+      bg: H.program(FULL_VS, BG_FS),
       planet: H.program(PLANET_VS, PLANET_FS), halo: H.program(HALO_VS, HALO_FS),
       grain: H.program(GRAIN_VS, GRAIN_FS), sprite: H.program(SPRITE_VS, SPRITE_FS),
       line: H.program(LINE_VS, LINE_FS), final: H.program(FULL_VS, FINAL_FS)
@@ -568,47 +569,28 @@
 
     /* planet surfaces */
     const texW = options.texW || 1024, texH = texW / 2;
-    const textures = {};
-    const genFB = gl.createFramebuffer();
-    // Painting can happen in the middle of a frame, so put every bit of GL state back afterwards
-    function paint(typeId) {
-      const saved = {
-        prog: gl.getParameter(gl.CURRENT_PROGRAM), fb: gl.getParameter(gl.FRAMEBUFFER_BINDING),
-        vp: gl.getParameter(gl.VIEWPORT), unit: gl.getParameter(gl.ACTIVE_TEXTURE),
-        vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING), blend: gl.isEnabled(gl.BLEND)
-      };
-      gl.activeTexture(gl.TEXTURE7);
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, texW, texH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, genFB);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.viewport(0, 0, texW, texH);
-      gl.disable(gl.BLEND);
-      gl.useProgram(P.gen.p);
-      gl.uniform1i(P.gen.u.u_type, typeId);
-      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, coastTex); gl.uniform1i(P.gen.u.u_coast, 6); gl.activeTexture(gl.TEXTURE7);
-      gl.bindVertexArray(emptyVAO);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.useProgram(saved.prog);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, saved.fb);
-      gl.viewport(...saved.vp);
-      gl.activeTexture(saved.unit);
-      gl.bindVertexArray(saved.vao);
-      if (saved.blend) gl.enable(gl.BLEND);
-      return tex;
+    const surfaces = H.painter({
+      w: texW, h: texH,
+      make: key => H.program(FULL_VS, GEN_FS(key === 'clouds' ? 9 : BODY_ORDER.indexOf(key))),
+      setup(prog, key) { if (key === 'earth') { gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, coastTex); gl.uniform1i(prog.u.u_coast, 6); } },
+      blank: key => key === 'clouds' ? [0, 0, 0, 0] : [...BODIES[key].color, 0],
+      done: key => options.onPainted && options.onPainted(key === 'clouds' ? 'earth' : key)
+    });
+    const surface = type => surfaces.get(type), clouds = () => surfaces.get('clouds');
+    let ready = false, rest = 0;
+    // called once per frame: true when there is something to draw with
+    function advance(idle) {
+      if (gl.isContextLost()) return false;
+      if (!ready) {
+        if (!H.settleAll(P)) return false;
+        ready = true;
+        surfaces.request('earth'); surfaces.request('clouds');
+      }
+      if (surfaces.busy || !idle) rest = 0;
+      else if (++rest > 45) { const next = BODY_ORDER.find(k => !surfaces.has(k)); if (next) surfaces.request(next); }
+      surfaces.pump();
+      return true;
     }
-    function surface(type) {
-      if (!textures[type]) textures[type] = paint(BODY_ORDER.indexOf(type));
-      return textures[type];
-    }
-    let cloudTex = null;
-    const clouds = () => cloudTex || (cloudTex = paint(9));
 
     const tilts = {};
     for (const k of BODY_ORDER) tilts[k] = tiltMatrix(BODIES[k]);
@@ -907,10 +889,12 @@
     }
 
     /* A little portrait of a world, for menus and the sky view */
-    const thumbs = {};
+    const thumbs = {}, blankThumb = document.createElement('canvas');
     function thumbnail(type, size) {
       const key = type + size;
       if (thumbs[key]) return thumbs[key];
+      if (!ready) { surfaces.request(type); return blankThumb; }
+      const final = surfaces.has(type) && (type !== 'earth' || surfaces.has('clouds'));      // a flat stand-in is not worth keeping
       const def = BODIES[type];
       const t = H.target(size, size, false);
       const R = def.ringSystem ? 0.43 : 0.8;
@@ -958,12 +942,12 @@
       }
       c2.putImageData(img, 0, 0);
       gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex);
-      thumbs[key] = out;
+      if (final) thumbs[key] = out;
       return out;
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, surface,
+      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && surfaces.has(type) && (type !== 'earth' || surfaces.has('clouds')),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }
     };
   }

@@ -5,7 +5,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER } = Lab.data;
-  const { FULL_VS, NOISE3, CAMERA, createContext, noiseTextures, tiltMatrix } = Lab.gl;
+  const { FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix } = Lab.gl;
 
   // the sun sits nearer the reader than in the phone version, for a slimmer shadow
   const LIGHT = (v => { const l = Math.hypot(...v); return v.map(c => c / l); })([-0.50, 0.52, 0.72]);
@@ -29,7 +29,7 @@
   };
 
   const TONE = `
-  const vec3 BLACK = vec3(${C.black}), PAPER = vec3(1.0), RED = vec3(${C.red}), YELLOW = vec3(${C.yellow}), BLUE = vec3(${C.blue});
+  const vec3 BLACK = vec3(${C.black}), PAPER = vec3(1.0), RED = vec3(${C.red}), YELLOW = vec3(${C.yellow}), BLUE = vec3(${C.blue}), CRUST = vec3(${hex('#806353')});
   `;
   const PLATE_OUT = `
   layout(location=0) out vec4 o_col;    // flat color
@@ -40,11 +40,12 @@
   /* ------------------------------------------------------------------ the maps
    * r and g are fields whose 0.5 level is a coastline, band edge or cloud edge.
    * b is black line work. Drawn once per world. */
-  const MAP_FS = `#version 300 es
+  const MAP_FS = type => `#version 300 es
+  #define TYPE ${type}
   precision highp float;
   in vec2 v_uv; out vec4 o;
-  uniform int u_type; uniform sampler2D u_land;
-  ${NOISE3}
+  uniform sampler2D u_land;
+  ${MAP_NOISE}
   const float D = 0.01745329;
   vec3 dirOf(float lat, float lon) { return vec3(cos(lat * D) * sin(lon * D), sin(lat * D), cos(lat * D) * cos(lon * D)); }
   // an irregular patch centred on a latitude and longitude, radius in degrees; >0 inside
@@ -56,18 +57,17 @@
   // craters inked as a dark crescent on the side facing the sun
   float craters(vec3 p, vec3 e, vec3 n, float freq, float density, float r0) {
     vec3 q = p * freq, cell = floor(q);
-    float best = -1.0;
-    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    float best = -1.0, wob = 1.0 + 0.12 * (noise(p * freq * 4.0) - 0.5), gap = noise(p * freq * 3.0 + 9.0);
+    for (int x = -u_one; x <= u_one; x++) for (int y = -u_one; y <= u_one; y++) for (int z = -u_one; z <= u_one; z++) {
       vec3 c = cell + vec3(x, y, z), h = hash3(c);
       if (hash(c + 5.5) > density) continue;
       float r = r0 * (0.35 + 0.65 * h.x * h.x);
       vec3 d = q - (c + h);
-      float wob = 1.0 + 0.12 * (noise(p * freq * 4.0) - 0.5);
       float a = 1.0 - length(d) / r * wob;
       float b = length(d - (e * 0.34 - n * 0.24) * r) / r * wob - 0.93;
       best = max(best, min(a, b) * r * 3.0);
       float rim = 0.05 - abs(length(d) / r * wob - 1.0);          // broken far rim
-      if (dot(d, e * 0.8 - n * 0.6) > 0.35 * r && noise(p * freq * 3.0 + 9.0) > 0.45) best = max(best, rim * r * 2.0);
+      if (dot(d, e * 0.8 - n * 0.6) > 0.35 * r && gap > 0.45) best = max(best, rim * r * 2.0);
     }
     return best;
   }
@@ -78,17 +78,17 @@
     float al = abs(lat) / 1.5708, a = 0.0, b = 0.0, k = -1.0;
     vec3 w = vec3(fbm(p * 2.2), fbm(p * 2.2 + 31.0), fbm(p * 2.2 + 57.0)) - 0.5;
 
-    if (u_type == 0) {                         // Mercury
+    #if TYPE == 0                         // Mercury
       a = 0.5 + (fbm(p * 2.6 + w) - 0.56) * 3.0;
       k = max(craters(p, e, n, 3.4, 0.62, 0.42), craters(p + 3.1, e, n, 8.5, 0.55, 0.40));
       k = max(k, craters(p + 7.7, e, n, 19.0, 0.4, 0.38));
-    } else if (u_type == 1) {                  // Venus: sideways chevrons of cloud
+    #elif TYPE == 1                  // Venus: sideways chevrons of cloud
       float y = p.y + 0.30 * abs(p.x) * sign(p.y) * 0.6 + 0.12 * w.y;
       float t = fbm(vec3(p.x * 1.6, y * 6.0, p.z * 1.6) + w * 2.2);
       a = 0.5 + (t - 0.57) * 4.0;
       b = 0.5 + (fbm(vec3(p.x * 1.6 + 8.0, y * 7.0, p.z * 1.6) + w * 2.0) - 0.60) * 4.0;
       b = min(b, 1.2 - a);
-    } else if (u_type == 2) {                  // Earth: real coastlines
+    #elif TYPE == 2                  // Earth: real coastlines
       vec2 uv = vec2(fract(v_uv.x + 0.5), v_uv.y) + (vec2(noise(p * 42.0), noise(p * 42.0 + 7.0)) - 0.5) * 0.0022;
       a = textureLod(u_land, uv, 0.0).r * 0.30 + textureLod(u_land, uv, 1.5).r * 0.35 + textureLod(u_land, uv, 2.6).r * 0.35;
       float ice = smoothstep(0.80, 0.84, al + 0.10 * (fbm(p * 6.0) - 0.5)) * step(0.0, lat);
@@ -106,7 +106,7 @@
       m = max(m, patch_(p, 46.0, 10.0, 3.5, 2.0)); m = max(m, patch_(p, 5.0, 37.0, 13.0, 0.4));
       float hatch = noise(vec3(dot(p, normalize(e + n * 0.7)) * 74.0, dot(p, normalize(n - e * 0.7)) * 17.0, 3.0));
       k = m > 0.0 && a > 0.62 ? (hatch - 0.70 + 0.10 * m) * 2.0 : -1.0;
-    } else if (u_type == 3) {                  // Moon: the real seas
+    #elif TYPE == 3                  // Moon: the real seas
       float m = -1.0;
       m = max(m, patch_(p, 33.0, -16.0, 19.0, 1.0)); m = max(m, patch_(p, 28.0, 18.0, 12.0, 1.0));
       m = max(m, patch_(p, 9.0, 31.0, 13.0, 1.15)); m = max(m, patch_(p, 17.0, 59.0, 8.5, 1.2));
@@ -121,7 +121,7 @@
       b = r < 0.9 && dot(p, ty) > 0.0 ? 0.5 + (pow(noise(vec3(ang * 5.0, 1.0, 2.0)), 3.0) - 0.16 - r * 0.28) * 2.0 : 0.0;
       if (r < 0.06) b = 1.0;
       k = max(k, (0.012 - abs(r - 0.065)) * 40.0);
-    } else if (u_type == 4) {                  // Mars
+    #elif TYPE == 4                  // Mars
       float s = -1.0;
       s = max(s, patch_(p, 8.0, 69.0, 15.0, 0.6)); s = max(s, patch_(p, -28.0, 20.0, 17.0, 2.2));
       s = max(s, patch_(p, -30.0, -65.0, 15.0, 2.0)); s = max(s, patch_(p, 45.0, -25.0, 15.0, 1.9));
@@ -135,7 +135,7 @@
       vec3 ol = dirOf(18.0, -134.0); float r = length(p - ol) * (1.0 + 0.1 * (noise(p * 20.0) - 0.5));
       k = max(k, (0.010 - abs(r - 0.10)) * 40.0); k = max(k, (0.020 - r) * 20.0);
       k = max(k, craters(p + 5.0, e, n, 7.5, 0.24, 0.36));
-    } else if (u_type == 5) {                  // Jupiter
+    #elif TYPE == 5                  // Jupiter
       vec3 v = vec3(fbm(p * vec3(3.0, 8.0, 3.0)), fbm(p * vec3(3.0, 8.0, 3.0) + 4.0), 0.0) - 0.5;
       float slon = atan(sin(lon + 0.35), cos(lon + 0.35));
       vec2 s = vec2(slon * cos(lat) / 0.30, (lat + 0.38) / 0.155);
@@ -148,18 +148,18 @@
       k = (0.055 - swirl) * 1.5 * step(0.5, noise(p * 6.0 + 3.0)) - 0.02;
       if (r < 1.35) k = r < 0.9 ? (0.08 - abs(fract(atan(s.y, s.x) / 6.2832 + r * 1.7) - 0.5)) * 1.5 : -1.0;
       if (r < 1.5 && r > 1.0) a = min(a, 0.2);
-    } else if (u_type == 6) {                  // Saturn
+    #elif TYPE == 6                  // Saturn
       float y = p.y + 0.03 * (fbm(p * vec3(3.0, 10.0, 3.0)) - 0.5);
       a = 0.5 + (sin(y * 17.0 + 0.6) + 0.5 * sin(y * 29.0)) * 0.3 - 0.07;
       float ang = atan(p.z, p.x), hx = length(p.xz) * cos(mod(ang, 1.0472) - 0.5236);
       b = p.y > 0.0 ? 0.5 + (0.30 - hx) * 6.0 : 0.0;
       k = (0.030 * noise(vec3(lon * 2.0, y * 20.0, 1.0)) - abs(fract(y * 7.0 + 0.3) - 0.5)) * 2.0;
-    } else if (u_type == 7) {                  // Uranus
+    #elif TYPE == 7                  // Uranus
       float y = p.y + 0.05 * w.x;
       a = 0.5 + (y - 0.66) * 4.0;
       b = 0.5 + (sin(y * 12.0 + 1.0) - 0.62 + 0.5 * w.y) * 0.9;
       b = min(b, 1.1 - a);
-    } else {                                   // Neptune
+    #else                                   // Neptune
       float y = p.y + 0.10 * w.y;
       float slon = atan(sin(lon - 5.9), cos(lon - 5.9));
       float r = length(vec2(slon * cos(lat) / 0.34, (lat + 0.33) / 0.17));
@@ -167,7 +167,7 @@
       float st = fbm(vec3(p.x * 2.6, y * 21.0, p.z * 2.6) + w * 3.0);
       b = 0.5 + (st - 0.66 - 0.25 * smoothstep(0.35, 0.0, abs(lat + 0.1))) * 5.0;
       b = max(b, 0.5 + (0.35 - length(vec2(slon * cos(lat) / 0.30, (lat + 0.53) / 0.05)) + 0.5 * w.z) * 1.0);
-    }
+    #endif
     o = vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), clamp(0.5 + k * 3.0, 0.0, 1.0), 1.0);
   }`;
 
@@ -189,7 +189,7 @@
   ${TONE}
   uniform sampler2D u_map, u_noise;
   uniform mat3 u_tilt;
-  uniform float u_spin, u_lod, u_fade, u_id, u_ss, u_rpx, u_boil;
+  uniform float u_spin, u_lod, u_fade, u_id, u_ss, u_rpx, u_boil; uniform vec2 u_scorch;
   uniform vec3 u_light, u_a, u_b, u_c;
   uniform vec2 u_weight;
   uniform int u_kind, u_nScars;
@@ -239,6 +239,19 @@
     ink = max(ink, step(0.5, m.b) * face);
     ink = max(ink, ripple);
 
+    // seared rock: oceans boil off, plants and clouds go, and bare dark crust spreads from the wound
+    if (u_kind == 0) {
+      float n = texture(u_noise, q.xy * 0.42 + q.z * 0.19).g;
+      float s = u_scorch.x * 1.15 + clamp((v_temp - u_scorch.y - 120.0) / 700.0, 0.0, 1.0) - n;
+      if (s > 0.0) {
+        col = m.r > 0.5 ? CRUST : CRUST * 0.62;
+        ink = max(line(m.r, u_weight.x * brush), step(0.5, m.b) * face);
+        float crack = 1.0 - abs(texture(u_noise, q.xy * 0.8 + q.z * 0.37 + 0.5).r * 2.0 - 1.0);
+        if (s > 0.25 && crack > 0.95) { col = RED; ink = 0.0; }
+      }
+      ink = max(ink, line(0.5 + s, 1.3));
+    }
+
     // molten rock: the crust splits into black plates with fire between them
     float T = v_temp;
     if (u_kind == 1) T = 400.0 + (T - 400.0) * (0.25 + 1.5 * texture(u_noise, v_uv * 0.55 + 0.2).r);      // ragged edges to the heat
@@ -248,9 +261,9 @@
       float v = n1 * 0.62 + n2 * 0.38;
       float ridge = 1.0 - abs(v * 2.0 - 1.0);
       float melt = clamp((T - 700.0) / 5200.0, 0.0, 1.0);
-      float white = clamp((T - 5500.0) / (u_kind == 1 ? 26000.0 : 12000.0), 0.0, 1.0);
+      float white = clamp((T - 7000.0) / 24000.0, 0.0, 1.0);
       float h = u_kind == 1 ? 0.28 + melt * 0.62 - v * 0.55 : ridge - (1.0 - 0.72 * melt);
-      float f0 = 0.5 + h * 2.0, f1 = f0 - 0.32 + white * 0.55, f2 = f1 - 0.55 + white * 0.5;
+      float f0 = 0.5 + h * 2.0, f1 = u_kind == 1 ? 0.55 + (clamp((T - 1500.0) / 9000.0, 0.0, 1.0) * 1.4 - v) * 2.0 : f0 - 0.32 + white * 0.55, f2 = u_kind == 1 ? f1 - 0.9 + white * 1.8 : f1 - 0.62 + white * 0.5;
       if (f0 > 0.5) {
         col = f2 > 0.5 ? PAPER : f1 > 0.5 ? YELLOW : RED;
         ink = 0.0;
@@ -311,7 +324,7 @@
     float ink = 0.0;
     if (inner > 0.56) ink = lit < -0.08 ? 1.0 : 0.0;
     if (abs(inner - 0.56) < 0.045) ink = 1.0;
-    vec3 c = inner > 0.56 ? PAPER : v_b.rgb;
+    vec3 c = inner > 0.56 ? mix(v_b.rgb, PAPER, 0.45) : v_b.rgb;      // a lit facet is paler stone, not white
     put(c, ink, v_b.a);
   }`;
 
@@ -364,8 +377,9 @@
     vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_res + u_scroll;
     float wob = texture(u_noise, px / 620.0 + u_boil * 0.013).r - 0.5;
     if (hot.r > 0.55 + 0.35 * wob) {
-      float T = hot.g / hot.r + wob * 0.55 + 0.05 * (hot.r - 1.0);
-      vec3 c = T > 0.72 ? PAPER : T > 0.40 ? YELLOW : RED;
+      float T = hot.g / hot.r + wob * 0.55 + 0.05 * (hot.r - 1.0) - 0.25 * smoothstep(1.4, 0.8, hot.r);      // lone drops cool first
+      vec3 c = T > 0.72 && hot.r > 1.6 ? PAPER : T > 0.42      // white heat only deep inside a pool
+        ? YELLOW : RED;
       float ink = T < 0.10 ? 1.0 : 0.0;
       if (T < 0.55 && texture(u_noise, px / 240.0 + 0.3).b > 0.84) ink = 1.0;
       put(c, ink, 250.0);
@@ -383,7 +397,7 @@
       if (body > 0.16) {
         vec3 tint = gas.rgb / gas.a;
         float under = dot(-toward, vec2(u_light.x, -u_light.y));
-        vec3 c = under < -0.16 * (1.6 - puff) ? tint : PAPER;
+        vec3 c = under < 0.22 - 0.16 * (1.6 - puff) ? tint : PAPER;
         float seam = puff2 - puff;                            // pen strokes where two billows meet
         float ink = seam < 0.055 && under < 0.02 && body > 0.22 && body < 0.85 ? 1.0 : 0.0;   // only near the edge
         put(c, ink, 251.0);
@@ -594,7 +608,7 @@
     const H = createContext(gl);
     const float = !!gl.getExtension('EXT_color_buffer_float');
     const P = {
-      map: H.program(FULL_VS, MAP_FS), planet: H.program(PLANET_VS, PLANET_FS), rock: H.program(ROCK_VS, ROCK_FS),
+      planet: H.program(PLANET_VS, PLANET_FS), rock: H.program(ROCK_VS, ROCK_FS),
       field: H.program(FIELD_VS, FIELD_FS), blob: H.program(FULL_VS, BLOB_FS), burst: H.program(FULL_VS, BURST_FS),
       mark: H.program(MARK_VS, MARK_FS), line: H.program(LINE_VS, LINE_FS), sky: H.program(FULL_VS, SKY_FS),
       print: H.program(FULL_VS, PRINT_FS), copy: H.program(FULL_VS, COPY_FS)
@@ -621,37 +635,41 @@
     }
     const drop = t => { if (t) { t.tex.forEach(x => gl.deleteTexture(x)); gl.deleteFramebuffer(t.fb); } };
 
-    /* ---- maps, drawn the first time a world appears ---- */
-    const maps = {}, MAP_W = 2048, mapFB = gl.createFramebuffer();
+    /* ---- maps, drawn in the background the first time a world is needed ---- */
+    const MAP_W = 2048;
     let landTex = null;
-    function surface(type) {
-      if (maps[type]) return maps[type];
-      const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT);
-      gl.activeTexture(gl.TEXTURE7);
-      if (type === 'earth' && !landTex) {
-        landTex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, landTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, Lab.maps.earthMask(MAP_W));
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
-      const tex = H.texture(MAP_W, MAP_W / 2, { float, wrapS: gl.REPEAT });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, mapFB);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.viewport(0, 0, MAP_W, MAP_W / 2);
-      gl.disable(gl.BLEND);
-      gl.useProgram(P.map.p);
-      gl.uniform1i(P.map.u.u_type, BODY_ORDER.indexOf(type));
-      bind(6, landTex); gl.uniform1i(P.map.u.u_land, 6);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      bind(7, tex);
+    function land() {
+      if (landTex) return landTex;
+      landTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, landTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, Lab.maps.earthMask(MAP_W));
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(...vp);
-      return (maps[type] = tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return landTex;
+    }
+    const maps = H.painter({
+      w: MAP_W, h: MAP_W / 2, float,
+      make: type => H.program(FULL_VS, MAP_FS(BODY_ORDER.indexOf(type))),
+      setup(prog, type) { if (type === 'earth') { gl.activeTexture(gl.TEXTURE6); bind(6, land()); gl.uniform1i(prog.u.u_land, 6); } },
+      blank: () => [0, 0, 0, 255],
+      done: type => options.onPainted && options.onPainted(type)
+    });
+    const surface = type => maps.get(type);
+    let ready = false, rest = 0;
+    // called once per frame: true when there is something to draw with
+    function advance(idle) {
+      if (gl.isContextLost()) return false;
+      if (!ready) {
+        if (!H.settleAll(P)) return false;
+        ready = true;
+        maps.request('earth');
+      }
+      if (maps.busy || !idle) rest = 0;
+      else if (++rest > 45) { const next = BODY_ORDER.find(k => !maps.has(k)); if (next) maps.request(next); }
+      maps.pump();
+      return true;
     }
 
     const tilts = Object.fromEntries(BODY_ORDER.map(k => [k, tiltMatrix(BODIES[k])]));
@@ -681,8 +699,8 @@
     function watchSpeed() {
       const now = performance.now(), dt = now - lastDraw;
       lastDraw = now;
-      if (dt > 200) return;
-      slow = Math.max(0, Math.min(60, slow + (dt > 21 ? 1 : -0.5)));
+      if (dt > 1500) return;                                 // the tab was in the background
+      slow = Math.max(0, Math.min(60, slow + (dt > 21 ? Math.min(20, dt / 21) : -0.5)));
       if (slow >= 60 && quality > 1) { quality = Math.max(1, quality - 0.35); slow = 0; resize(W, Hh); }
     }
 
@@ -737,6 +755,7 @@
       gl.uniform3fv(u.u_a, inks[type][0]); gl.uniform3fv(u.u_b, inks[type][1]); gl.uniform3fv(u.u_c, inks[type][2]);
       const fine = Math.max(0.45, Math.min(1, rpx / 130));      // small worlds get a finer pen
       gl.uniform2f(u.u_weight, WEIGHT[type][0] * fine, WEIGHT[type][1] * fine);
+      gl.uniform2f(u.u_scorch, o.scorch || 0, BODIES[type].temp);
       gl.uniform1i(u.u_kind, BODIES[type].kind === 'rocky' ? 0 : 1);
       const scars = (o.scars || []).slice(-8);
       scars.forEach((s, i) => scarU.set([s.u, s.v, o.time - s.t, s.size], i * 4));
@@ -749,7 +768,16 @@
       gl.drawElements(gl.TRIANGLES, m.indices, gl.UNSIGNED_SHORT, 0);
     }
 
-    const MATS = [hex('#8b9099'), C.paper, C.paper, hex('#a9dcef'), C.paper, C.paper, hex('#a59f98')];
+    const MATS = [hex('#8b9099'), hex('#94705a'), hex('#a3927f'), hex('#a9dcef'), C.paper, C.paper, hex('#a59f98')];
+    // how far a rocky world's surface is seared, 0 to 1. It spreads from the wound over a second or so
+    const seared = new WeakMap();
+    function scorch(b, time) {
+      const aim = Math.max(0, Math.min(1, (b.avgTemp - b.def.temp - 60) / 700)), was = seared.get(b);
+      if (!was || time === 0) { seared.set(b, { k: 0, time }); return 0; }
+      was.k += (aim - was.k) * Math.min(1, (time - was.time) * 0.9);
+      was.time = time;
+      return was.k;
+    }
     const heatOf = T => Math.max(0, Math.min(1, (T - 1200) / 11000));
 
     function draw(sim, view) {
@@ -776,13 +804,13 @@
         fieldData[k + 4] = c[0]; fieldData[k + 5] = c[1]; fieldData[k + 6] = c[2]; fieldData[k + 7] = w;
       };
       for (const b of sim.bodies) {
-        const own = inks[b.type][b.type === 'jupiter' || b.type === 'saturn' ? 1 : 0];
+        const own = b.type === 'earth' ? MATS[2] : inks[b.type][b.type === 'jupiter' || b.type === 'saturn' ? 1 : 0];
         for (let i = b.start; i < b.end; i++) {
           if (!s.alive[i] || (used[i] && !damaged[i])) continue;
           const T = s.temp[i], mat = s.mat[i], r = s.rad[i];
           const gas = mat === 4 || mat === 5 || (s.boiled[i] && mat === 3);
-          if (gas && T < 9000) { addField(s.px[i], s.py[i], r * 1.15, -1, mat === 3 ? MATS[3] : own, 0.85); continue; }
-          if (T > 1500 && !(mat === 3 && !s.boiled[i])) { addField(s.px[i], s.py[i], r * 0.95, heatOf(T), C.red, used[i] ? 0.3 : 0.62); continue; }
+          if (gas && T < 3500) { addField(s.px[i], s.py[i], r * 0.9, -1, mat === 3 ? MATS[3] : own, 0.85); continue; }
+          if (T > 1500 && !(mat === 3 && !s.boiled[i])) { addField(s.px[i], s.py[i], r * 0.95, heatOf(T), C.red, used[i] ? 0.3 : s.boiled[i] ? 0.95 : 0.55); continue; }
           const shallow = s.u[i] * s.u[i] + s.v[i] * s.v[i] > 0.72;
           const c = shallow ? own : MATS[mat], k = nRock++ * 8, q = (i * 0.7548777) % 1;
           rockData[k] = s.px[i]; rockData[k + 1] = s.py[i];
@@ -792,6 +820,7 @@
         }
       }
       for (const p of fx.puffs) {
+        if (p.air) continue;
         const a = Math.min(1, p.life * 1.5);
         if (p.color[2] > p.color[0]) addField(p.x, p.y, Math.min(p.r, 0.5) * (0.04 + 0.60 * p.life), -1, MATS[3], 0.95 * a);
         else addField(p.x, p.y, Math.min(0.45, p.r) * 0.26 * p.life, 0.25, C.red, 0.5 * a);
@@ -833,7 +862,12 @@
         gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
-      for (const w of fx.waves) mark(RING, w.x, w.y, 0, 0, w.r * 1.1, C.paper, Math.max(0, Math.min(1, w.alpha)), 0, (w.vr * 0.37) % 1);
+      // air torn off a world is thinner than an eggshell: pale streaks, not clouds. (Blast waves need
+      // something to travel through, so none are drawn in empty space.)
+      for (const p of fx.puffs) if (p.air && p.life > 0.45) {
+        const v = Math.hypot(p.vx, p.vy) || 1, len = Math.min(0.16, p.r);
+        mark(SLIVER, p.x, p.y, p.vx / v * len, p.vy / v * len, 2.2 * (p.life - 0.4) * px, MATS[3]);
+      }
       if (opts.trails) for (const b of sim.bodies) {
         const t = b.trail;
         for (let i = 2; i < t.length; i += 2) {          // dashes that thin out with age
@@ -844,7 +878,7 @@
       for (const g of fx.rings) mark(DOT, g.x, g.y, 0, 0, Math.max(g.size * 1.15, 0.75 * px), g.shade || (g.shade = g.a > 0.42 ? C.paper : hex('#d9bd86')));
       for (const b of sim.bodies) {
         const air = b.def.atmosphere;
-        if (!air || !air.strippable || b.destroyed || b.absorbed || b.intact < 0.35 || b.atm < 0.03) continue;
+        if (!air || !air.strippable || b.destroyed || b.absorbed || b.intact < 0.35 || b.atm < 0.03 || scorch(b, sim.time) > 0.3) continue;
         mark(AIR, b.cx, b.cy, 0, 0, b.R + 8.5 * px, b.type === 'earth' ? MATS[3] : inks[b.type][0], b.atm * (0.4 + 0.6 * b.intact), 0, b.id * 0.13);
       }
       flush(view);
@@ -878,19 +912,26 @@
       const order = sim.bodies.filter(b => !isFluid(b)).map(b => ({ b, R: b.R }))
         .concat(fluids.map(g => ({ g, b: g.lead, R: g.R }))).sort((a, c) => c.R - a.R);
       for (const { b, g, R } of order) {
+        // a giant being swallowed shrinks into the other one as its gas joins it
+        const size = g ? Math.cbrt(g.fade) : 1;
+        if (size < 0.2) continue;
+        if (g) g.R *= size;
         const m = g ? fluidMesh(g) : buildMesh(s, b);
         if (!m.indices) continue;
         world(view, b.type, {
-          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R, spin: b.spinPhase + FACE[b.type] + b.id * (b.type === 'earth' ? 1.75 : 0), id: 1 + b.id % 46, ss, time: sim.time,
-          fade: g ? g.fade : 1, scars: g ? [].concat(...g.members.map(x => x.scars)) : b.scars
+          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R: R * size, scorch: g ? 0 : scorch(b, sim.time), spin: b.spinPhase + FACE[b.type] + b.id * (b.type === 'earth' ? 1.75 : 0), id: 1 + b.id % 46, ss, time: sim.time,
+          fade: 1, scars: g ? [].concat(...g.members.map(x => x.scars)) : b.scars
         }, m);
       }
 
       // things in front
       for (const q of fx.sparks) {
-        const v = Math.hypot(q.vx, q.vy) || 1, len = Math.max(v * 0.075, 4 * px) * Math.min(1, 0.35 + q.life);
-        mark(SLIVER, q.x - q.vx / v * len, q.y - q.vy / v * len, q.vx / v * len, q.vy / v * len, (1.1 + 1.0 * q.width) * px * Math.min(1, q.life * 2),
-          q.temp > 8500 ? C.paper : q.temp > 4800 ? C.yellow : C.red);
+        if (q.skip === undefined) q.skip = Math.random() < 0.45;      // the phone's screen needs more of them than a pen does
+        if (q.skip) continue;
+        const heat = q.temp * (0.3 + 0.7 * q.life);          // spray cools from white through yellow to red
+        const v = Math.hypot(q.vx, q.vy) || 1, len = Math.max(v * 0.055, 4 * px) * Math.min(1, 0.35 + q.life);
+        mark(SLIVER, q.x - q.vx / v * len, q.y - q.vy / v * len, q.vx / v * len, q.vy / v * len, (0.9 + 0.8 * q.width) * px * Math.min(1, q.life * 2),
+          heat > 12500 ? C.paper : heat > 5200 ? C.yellow : C.red);
       }
       for (const sh of fx.shots) {
         const t = sh.t / sh.dur, x = sh.sx + (sh.tx - sh.sx) * t, y = sh.sy + (sh.ty - sh.sy) * t;
@@ -945,11 +986,13 @@
     }
 
     /* A portrait on clear paper, for the menus and the view from the ground */
-    const thumbs = {};
+    const thumbs = {}, blankThumb = document.createElement('canvas');
     function thumbnail(type, size, turn = 0) {
       if (type !== 'earth') turn = 0;
       const key = `${type} ${size} ${turn}`;
       if (thumbs[key]) return thumbs[key];
+      if (!ready) { maps.request(type); return blankThumb; }
+      const final = maps.has(type);                          // a flat stand-in is not worth keeping
       const def = BODIES[type], R = def.ringSystem ? 0.43 : 0.8, big = size * 2;
       const t = plates(big, big, false), out = plates(big, big, false, 1);
       for (const x of t.tex) { gl.bindTexture(gl.TEXTURE_2D, x); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
@@ -982,11 +1025,12 @@
       fine.width = fine.height = size;
       fine.getContext('2d').drawImage(raw, 0, 0, size, size);
       drop(t); drop(out);
-      return (thumbs[key] = fine);
+      if (final) thumbs[key] = fine;
+      return fine;
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, surface,
+      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && maps.has(type),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }, get quality() { return ss; }
     };
   }

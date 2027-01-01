@@ -24,6 +24,12 @@ Planets add at most three flat inks of their own.
 - Flat color inside brush contours of uneven width. Shadows are solid black with a narrow band of halftone at the edge.
 - Energy has a shape: jagged bursts and clusters of solid black dots. No bloom, glow, blur, lens flare or nebula.
 - Rock breaks into angular chunks, magma pools into outlined blobs, ice bursts into outlined white clouds, gas giants swirl and never crack.
+- **Comic ink, honest physics.** The shapes may be stylized; what happens may not be made up:
+  - Color follows temperature: white only for the first hottest moments, then yellow, red and dark crust. Melted rock is never white or blue.
+  - A big hit sears the whole surface. Oceans and clouds give way to brown crust, spreading from the wound.
+  - Loose rock is gray or brown. White billows are for ice worlds only.
+  - Escaping air is a few thin pale streaks. An atmosphere is thinner than an eggshell at this scale.
+  - No shock rings in empty space: there is nothing for them to travel through.
 - Color plates sit very slightly out of register with the black.
 - Effects are drawn "on twos" (about 12 drawings a second). Physics stays smooth.
 - At contact: a beat of stillness, one reversed frame, then the burst. Reduced-motion settings skip the reversed frame and the shake.
@@ -47,6 +53,13 @@ A different style on purpose: a molded blue gadget with a pixel screen, orange a
 - **Text:** the hand-made pixel font, snapped to whole screen pixels. Capitals are never shorter than 9px. Buttons are at least 40px.
 - **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is a surviving world.
 - **Loss of a world:** static, a jolt, then the view pulls back. Reduced-motion settings skip the jolt and the flash.
+
+## Loading (both pages)
+
+- Never make the page wait for the graphics driver. Shaders are started together and only used once they report ready.
+- Each world has its own small map shader, painted in strips over several frames. Worlds not on screen are painted one at a time while nothing is moving.
+- Loop lengths in map shaders come from uniforms. Otherwise the compiler writes out every pass, which froze the page for seconds.
+- If the graphics chip resets, the page rebuilds its picture by itself.
 
 ## Sound (both pages)
 

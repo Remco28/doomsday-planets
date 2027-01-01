@@ -3,123 +3,158 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#1458e0">
+<meta name="theme-color" content="#2156c8">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>WORLD WATCH — pocket planet tracker</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%231458e0' d='M0 0h8v8H0z'/><path fill='%2338bdf8' d='M2 1h4v1h1v4H6v1H2V6H1V2h1z'/><path fill='%2322c55e' d='M2 2h2v2H2zM4 4h2v2H4z'/></svg>">
+<title>World Watch: pocket planet tracker</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%232156c8' d='M0 0h8v8H0z'/><path fill='%2338bdf8' d='M2 1h4v1h1v4H6v1H2V6H1V2h1z'/><path fill='%2322c55e' d='M2 2h2v2H2zM4 4h2v2H4z'/></svg>">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; overflow: hidden; background: #04060f; overscroll-behavior: none; }
+  html, body { height: 100%; overflow: hidden; background: #050816; overscroll-behavior: none; }
   body { font-family: ui-monospace, Menlo, Consolas, monospace; color: #fff; user-select: none; -webkit-user-select: none; display: grid; place-items: center; }
   button, a { font: inherit; color: inherit; border: none; background: none; cursor: pointer; text-decoration: none; touch-action: manipulation; }
-  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; pointer-events: none; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #ffee8a; outline-offset: 2px; }
+  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; pointer-events: none; flex: none; }
 
-  /* the handset */
+  /* the handset: molded blue plastic, lit from the top left in hard steps */
   .device {
     width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: 980px;
-    padding: max(7px, env(safe-area-inset-top)) 6px max(8px, env(safe-area-inset-bottom));
-    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px 5px;
-    background: radial-gradient(120% 60% at 30% 0%, #55a6ff, #1b6bf2 45%, #1047c4 85%, #0b348f);
-    border-radius: 34px; border: 3px solid #0a2c7c;
-    box-shadow: inset 0 3px 0 rgba(255,255,255,.45), inset 0 -6px 0 rgba(0,0,0,.28), inset 3px 0 0 rgba(255,255,255,.18), 0 20px 60px rgba(0,0,0,.6);
+    padding: max(8px, env(safe-area-inset-top)) 7px max(10px, env(safe-area-inset-bottom));
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: 50px minmax(0, 1fr) 50px; gap: 7px 5px;
+    background: #2156c8; border: 3px solid #0b1030; border-radius: 30px;
+    box-shadow: inset 4px 4px 0 #3d8bf0, inset -4px -5px 0 #183f9c;
   }
-  .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 2px 10px; min-height: 30px; }
-  .led { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #0a2c7c; background: #7dffb0; box-shadow: 0 0 8px #3dff88, inset 2px 2px 0 rgba(255,255,255,.8); flex: none; }
-  .led.red { width: 8px; height: 8px; background: #ff5a4d; box-shadow: 0 0 6px #ff5a4d; border-width: 1px; animation: blink 1.4s steps(2, end) infinite; }
-  @keyframes blink { 50% { opacity: .25; } }
+  .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; padding: 3px 10px 0; min-height: 36px; }
+  .led { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #0b1030; background: #4caf3a; box-shadow: inset 2px 2px 0 #a5d84a; flex: none; }
+  .mood-watch .led { background: #ff8126; box-shadow: inset 2px 2px 0 #ffee8a; animation: blink 1s steps(2, end) infinite; }
+  .mood-alarm .led { background: #e8402a; box-shadow: inset 2px 2px 0 #ffc23a; animation: blink .4s steps(2, end) infinite; }
+  .off .led { background: #24378c; box-shadow: none; animation: none; }
+  @keyframes blink { 50% { background: #3a1d1a; box-shadow: none; } }
+  .bars { display: flex; align-items: flex-end; gap: 3px; flex: none; }
+  .bars i { width: 6px; background: #0b1030; }
+  .bars i:nth-child(1) { height: 8px; } .bars i:nth-child(2) { height: 14px; } .bars i:nth-child(3) { height: 20px; }
+  .bars i.on { background: #a5d84a; }
+  .off .bars i.on { background: #0b1030; }
   .head .name { flex: 1; display: flex; justify-content: center; }
-  .chipbtn { background: #0a2c7c; border-radius: 8px; padding: 6px 8px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.4); }
+  .chipbtn { background: #0b1030; border-radius: 6px; padding: 9px 8px; }
 
-  .rail { display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; background: rgba(6, 30, 96, .42); border-radius: 22px; box-shadow: inset 0 3px 5px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.25); padding: 4px 0; min-height: 0; overflow: hidden; }
-  .round { width: 44px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .rail { display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; background: #183f9c; border-radius: 18px; box-shadow: inset 3px 3px 0 #132f7a; padding: 4px 0; min-height: 0; }
+  .round { width: 50px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .round i {
-    width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; border: 2px solid #5d1206;
-    background: radial-gradient(circle at 34% 28%, #ffb199, #ff4b34 45%, #c81e0c);
-    box-shadow: 0 4px 0 #6d1507, inset 0 -3px 5px rgba(0,0,0,.25);
+    width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; border: 3px solid #0b1030;
+    background: #e8402a; box-shadow: inset 3px 3px 0 #ff8b75, inset -3px -3px 0 #a81f1a, 0 4px 0 #0b1030;
   }
-  .round.amber i { background: radial-gradient(circle at 34% 28%, #ffe1a3, #ff9d1f 45%, #d96a00); border-color: #6b3200; box-shadow: 0 4px 0 #824000, inset 0 -3px 5px rgba(0,0,0,.2); }
-  .round:active i, .round.on i { transform: translateY(3px); box-shadow: 0 1px 0 #6d1507; }
-  .round.on i { outline: 2px solid #fff; outline-offset: 1px; }
+  .round.amber i { background: #ff8126; box-shadow: inset 3px 3px 0 #ffc23a, inset -3px -3px 0 #c4541a, 0 4px 0 #0b1030; }
+  .round:active i, .round.on i { transform: translateY(4px); box-shadow: inset 3px 3px 0 #a81f1a; }
+  .round.amber:active i, .round.amber.on i { box-shadow: inset 3px 3px 0 #c4541a; }
+  .round.on i { background: #fff; } .round.on i canvas { filter: invert(1); }
 
-  .screenwrap { position: relative; min-width: 0; min-height: 0; background: #0a1030; border: 4px solid #06184c; border-radius: 16px; box-shadow: 0 0 0 2px #6db4ff, inset 0 0 22px rgba(0,0,0,.7); overflow: hidden; }
+  .screenwrap { position: relative; min-width: 0; min-height: 0; background: #0b1030; border: 4px solid #0b1030; border-radius: 12px; box-shadow: 0 0 0 2px #183f9c, 3px 4px 0 2px #3d8bf0; overflow: hidden; }
   #gl, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
   #overlay { touch-action: none; }
-  .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; z-index: 2; }
+  .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(5,8,22,.13) 0 1px, transparent 1px 4px); z-index: 2; }
   .screenwrap.jolt > canvas { animation: jolt .55s steps(8, end); }
-  @keyframes jolt { 0% { transform: translate(-9px, 2px) skewX(6deg); } 25% { transform: translate(8px, -3px); filter: hue-rotate(90deg) contrast(1.6); } 50% { transform: translate(-5px, 0) skewX(-4deg); } 75% { transform: translate(3px, 2px); filter: invert(.15); } 100% { transform: none; } }
+  @keyframes jolt { 0% { transform: translate(-9px, 2px) skewX(6deg); } 25% { transform: translate(8px, -3px); } 50% { transform: translate(-5px, 0) skewX(-4deg); } 75% { transform: translate(3px, 2px); } 100% { transform: none; } }
 
-  .hud { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; display: flex; justify-content: space-between; gap: 4px; pointer-events: none; }
-  .hud div { background: rgba(5, 10, 34, .72); border: 1px solid #2f63c8; border-radius: 4px; padding: 3px 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .hud { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; background: #0b1030; border-bottom: 2px solid #24378c; padding: 7px 7px 8px; }
+  .hud div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .hud div + div { border-left: 2px solid #24378c; padding-left: 7px; }
 
-  .alert { position: absolute; left: 6px; right: 6px; top: 38px; z-index: 4; display: flex; gap: 8px; align-items: center; background: #ff8c1a; border: 2px solid #3b1600; box-shadow: 0 0 0 2px #ffc36b, 4px 5px 0 rgba(0,0,0,.45); padding: 7px 8px; transform: translateX(-115%); transition: transform .25s steps(5, end); pointer-events: none; }
+  .alert { position: absolute; left: 6px; right: 6px; top: 50px; z-index: 4; display: flex; gap: 9px; align-items: center; background: #ff8126; border: 3px solid #3a1d1a; box-shadow: 0 0 0 2px #ffc23a; padding: 9px 8px; transform: translateX(-115%); transition: transform .25s steps(5, end); pointer-events: none; }
   .alert.show { transform: none; }
-  .alert.bad { background: #ff5a1f; }
-  .alert .lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .alert.bad { background: #e8402a; }
+  .alert .lines { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 
-  .armed { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 4; background: #e0230f; border: 2px solid #fff; padding: 7px 10px; display: none; white-space: nowrap; box-shadow: 3px 4px 0 rgba(0,0,0,.45); }
+  .armed { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; background: #e8402a; border: 3px solid #fff; padding: 12px; display: none; white-space: nowrap; }
   .armed.show { display: block; }
 
-  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 64%; display: none; flex-direction: column; background: #0b1440; border-top: 3px solid #6db4ff; box-shadow: 0 -8px 20px rgba(0,0,0,.5); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 66%; display: none; flex-direction: column; background: #0b1030; border-top: 3px solid #7cc4ff; }
   .sheet.show { display: flex; }
-  .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 10px; background: #12215f; }
-  .x { background: #ff4b34; border: 2px solid #5d1206; width: 28px; height: 28px; display: grid; place-items: center; }
-  .sheet-b { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
-  .row { display: flex; gap: 5px; align-items: stretch; }
+  .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 10px; background: #24378c; }
+  .x { background: #e8402a; border: 3px solid #0b1030; width: 40px; height: 40px; display: grid; place-items: center; }
+  .sheet-b { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 8px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; gap: 6px; align-items: stretch; }
   .row > * { flex: 1; min-width: 0; }
-  .opt { background: #17286e; border: 2px solid #2f63c8; padding: 8px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 36px; text-align: center; }
-  .opt.on { background: #ff8c1a; border-color: #ffd9a0; }
-  .opt.go { background: #18a34a; border-color: #8dffb6; }
-  .opt.bad { background: #c81e0c; border-color: #ffb199; }
-  .planets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  .planets .opt { padding: 4px 0; gap: 2px; min-width: 0; overflow: hidden; }
-  .opt canvas { max-width: 100%; }
-  .list .opt { align-items: flex-start; text-align: left; padding: 8px; }
-  .label { display: flex; justify-content: space-between; gap: 6px; }
-  input[type=range] { width: 100%; height: 30px; -webkit-appearance: none; appearance: none; background: transparent; }
-  input[type=range]::-webkit-slider-runnable-track { height: 10px; background: #050a26; border: 2px solid #2f63c8; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 26px; margin-top: -10px; background: #ff8c1a; border: 2px solid #fff; }
-  input[type=range]::-moz-range-track { height: 8px; background: #050a26; border: 2px solid #2f63c8; }
-  input[type=range]::-moz-range-thumb { width: 18px; height: 22px; border-radius: 0; background: #ff8c1a; border: 2px solid #fff; }
+  .stack { display: flex; flex-direction: column; gap: 7px; }
+  .opt { background: #131c52; border: 2px solid #2156c8; padding: 9px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 44px; text-align: center; }
+  .opt:active { background: #24378c; }
+  .opt.on { background: #ff8126; border-color: #ffee8a; }
+  .opt.go { background: #1d6b34; border-color: #a5d84a; }
+  .opt.bad { background: #a81f1a; border-color: #ff8126; }
+  .stack .opt { align-items: flex-start; padding: 10px; }
+  .opt.line { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
+  .planets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .planets .opt { padding: 6px 0 8px; }
+  .label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; }
+  input[type=range] { width: 100%; height: 44px; -webkit-appearance: none; appearance: none; background: transparent; display: block; }
+  input[type=range]::-webkit-slider-runnable-track { height: 12px; background: #050816; border: 2px solid #2156c8; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 32px; margin-top: -12px; background: #ff8126; border: 3px solid #fff; }
+  input[type=range]::-moz-range-track { height: 8px; background: #050816; border: 2px solid #2156c8; }
+  input[type=range]::-moz-range-thumb { width: 22px; height: 26px; border-radius: 0; background: #ff8126; border: 3px solid #fff; }
 
-  .foot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
-  .drive { display: flex; gap: 8px; align-items: stretch; }
-  .big { flex: 1; height: 44px; border-radius: 14px; border: 2px solid #6b3200; background: linear-gradient(#ffbe4d, #ff8c1a 55%, #e56f00); box-shadow: 0 4px 0 #824000; display: grid; place-items: center; }
-  .small { width: 74px; flex: none; background: linear-gradient(#e9f1ff, #b9ccf2); border-color: #0a2c7c; box-shadow: 0 4px 0 #0a2c7c; }
-  .big:active { transform: translateY(3px); box-shadow: 0 1px 0 #824000; }
-  .toggles { display: flex; justify-content: space-between; gap: 5px; padding-top: 2px; }
-  .pill { flex: 1; min-width: 0; height: 30px; border-radius: 99px; border: 2px solid #064d23; background: #0f5a30; box-shadow: inset 0 3px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; gap: 4px; }
-  .pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #06331a; flex: none; }
-  .pill.on { background: linear-gradient(#6dff9e, #1fc45c); box-shadow: inset 0 -3px 0 rgba(0,0,0,.2), 0 0 10px rgba(80,255,140,.55); }
-  .pill.on::before { background: #fff; }
+  .foot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 11px; padding: 2px 6px 0; }
+  .drive { display: flex; gap: 9px; align-items: stretch; }
+  .big { flex: 1; height: 50px; border-radius: 10px; border: 3px solid #0b1030; background: #ff8126; box-shadow: inset 3px 3px 0 #ffc23a, inset -3px -3px 0 #c4541a, 0 4px 0 #0b1030; display: grid; place-items: center; }
+  .big.small { width: 84px; flex: none; background: #c3c8d6; box-shadow: inset 3px 3px 0 #fff, inset -3px -3px 0 #8b90a3, 0 4px 0 #0b1030; }
+  .big:active { transform: translateY(4px); box-shadow: inset 3px 3px 0 #c4541a; }
+  .big.small:active { box-shadow: inset 3px 3px 0 #8b90a3; }
+
+  /* rocker switches: green side showing means on */
+  .toggles { display: flex; justify-content: space-between; gap: 4px; }
+  .switch { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; }
+  .switch i { position: relative; width: 48px; height: 22px; border: 3px solid #0b1030; border-radius: 11px; background: #132f7a; }
+  .switch i::after { content: ''; position: absolute; left: -3px; top: -3px; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #0b1030; background: #8b90a3; box-shadow: inset 2px 2px 0 #c3c8d6; transition: transform .1s steps(3, end); }
+  .switch.on i { background: #4caf3a; box-shadow: inset 0 3px 0 #1d6b34; }
+  .switch.on i::after { transform: translateX(26px); background: #ffffff; box-shadow: inset -2px -2px 0 #c3c8d6; }
+
+  /* switched off until the first press, which also lets the browser play sound */
+  #power { position: absolute; inset: 0; z-index: 8; width: 100%; background: #050816; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .off #power { display: flex; }
+  #power .tap { animation: wink 1.1s steps(2, end) infinite; }
+  @keyframes wink { 50% { opacity: 0; } }
+  .off .hud, .off .alert { visibility: hidden; }
+  .tube { position: absolute; inset: 0; z-index: 9; pointer-events: none; display: none; }
+  .tube::before, .tube::after { content: ''; position: absolute; left: 0; right: 0; height: 50%; background: #050816; }
+  .tube::before { top: 0; border-bottom: 2px solid #d4f1ff; animation: openup .45s steps(9, end) .1s both; }
+  .tube::after { bottom: 0; border-top: 2px solid #d4f1ff; animation: opendown .45s steps(9, end) .1s both; }
+  .waking .tube { display: block; }
+  @keyframes openup { to { transform: translateY(-101%); } }
+  @keyframes opendown { to { transform: translateY(101%); } }
+
+  @media (max-width: 379px) { .device { grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 6px 4px; } .round { width: 46px; } .round i { width: 42px; height: 42px; } .head { gap: 7px; padding: 2px 7px 0; } }
+  @media (max-height: 700px) { .foot { gap: 8px; } .big { height: 44px; } .head { min-height: 32px; } }
 
   /* phone held sideways: a wider handset with the bottom controls on one line */
   @media (orientation: landscape) {
-    .device { max-width: 900px; padding: 5px max(8px, env(safe-area-inset-right)) 7px max(8px, env(safe-area-inset-left)); gap: 4px 5px; border-radius: 24px; }
-    .head { min-height: 24px; }
-    .foot { flex-direction: row; align-items: center; }
-    .drive { flex: 1; } .toggles { flex: 2; padding: 0; }
-    .big { height: 34px; }
-    .rail .round i { width: 36px; height: 36px; }
-    .round { gap: 1px; }
-    .sheet { left: auto; width: min(330px, 70%); top: 0; max-height: none; border-left: 3px solid #6db4ff; }
+    .device { max-width: 920px; padding: 5px max(8px, env(safe-area-inset-right)) 9px max(8px, env(safe-area-inset-left)); gap: 5px 7px; border-radius: 24px; }
+    .head { min-height: 30px; } .chipbtn { padding: 7px 8px; }
+    .foot { flex-direction: row; align-items: center; gap: 16px; }
+    .drive { flex: 1; } .toggles { flex: 1.1; }
+    .big { height: 42px; }
+    .rail { border-radius: 14px; }
+    .rail .round i { width: 40px; height: 40px; }
+    .round { gap: 5px; }
+    .hud { justify-content: flex-start; } .hud div { min-width: 104px; }
+    .alert { right: auto; min-width: 300px; }
+    .sheet { left: auto; width: min(340px, 70%); top: 0; max-height: none; border-top: none; border-left: 3px solid #7cc4ff; }
   }
-  #nogl { position: fixed; inset: 0; display: none; place-items: center; padding: 30px; text-align: center; background: #04060f; z-index: 20; }
+  @media (prefers-reduced-motion: reduce) { .led, #power .tap, .tube::before, .tube::after { animation: none !important; } .tube { display: none !important; } .alert, .switch i::after { transition: none; } }
+  #nogl { position: fixed; inset: 0; display: none; place-items: center; padding: 30px; text-align: center; background: #050816; z-index: 20; }
 </style>
 </head>
 <body>
 
 <div id="nogl">This tracker needs WebGL 2. Try updating your phone's browser.</div>
 
-<div class="device">
+<div class="device off" id="device">
   <header class="head">
-    <span class="led"></span><span class="led red"></span>
+    <span class="led"></span><span class="bars" id="bars" role="img" aria-label="Worlds still in one piece"><i class="on"></i><i class="on"></i><i class="on"></i></span>
     <span class="name" id="brand"></span>
     <a class="chipbtn" href="index.html" aria-label="Desktop version" data-t="DESKTOP" data-s="1"></a>
   </header>
 
   <nav class="rail">
     <button class="round" data-sheet="sightings" aria-label="Scenarios"><i data-icon="radar"></i><span data-t="SPOT" data-s="1"></span></button>
-    <button class="round" data-sheet="worlds" aria-label="Choose planets"><i data-icon="globe"></i><span data-t="WORLDS" data-s="1"></span></button>
+    <button class="round" data-sheet="worlds" aria-label="Choose planets"><i data-icon="globe"></i><span data-t="WORLD" data-s="1"></span></button>
     <button class="round" id="bAim" aria-label="Aim planets"><i data-icon="arrow"></i><span data-t="AIM" data-s="1"></span></button>
   </nav>
 
@@ -127,13 +162,15 @@
     <canvas id="gl"></canvas>
     <canvas id="overlay"></canvas>
     <div class="scan"></div>
+    <button id="power" aria-label="Power on"><span id="powerArt"></span><span data-t="WORLD WATCH" data-s="3" data-c="#7cc4ff"></span><span class="tap" data-t="PRESS TO POWER ON" data-s="1" data-c="#ffc23a"></span></button>
+    <div class="tube"></div>
     <div class="hud">
-      <div><span data-t="SPEED" data-s="1" data-c="#8fb4ff"></span><span id="hSpeed"></span></div>
-      <div><span data-t="HEAT" data-s="1" data-c="#8fb4ff"></span><span id="hTemp"></span></div>
-      <div><span data-t="MOMENTUM" data-s="1" data-c="#8fb4ff"></span><span id="hMom"></span></div>
+      <div><span data-t="SPEED" data-s="0" data-c="#7cc4ff"></span><span id="hSpeed"></span></div>
+      <div><span data-t="HEAT" data-s="0" data-c="#7cc4ff"></span><span id="hTemp"></span></div>
+      <div><span data-t="MOMENTUM" data-s="0" data-c="#7cc4ff"></span><span id="hMom"></span></div>
     </div>
     <div class="alert" id="alert"><span id="aIcon"></span><div class="lines" id="aLines"></div></div>
-    <button class="armed" id="armed" data-t="TAP A PLANET!  X" data-s="1"></button>
+    <button class="armed" id="armed" data-t="TAP A PLANET! ×" data-s="1"></button>
     <section class="sheet" id="sheet">
       <div class="sheet-h"><span id="sheetTitle"></span><button class="x" id="bClose" aria-label="Close" data-t="X" data-s="2"></button></div>
       <div class="sheet-b" id="sheetBody"></div>
@@ -142,21 +179,21 @@
 
   <nav class="rail">
     <button class="round amber" data-sheet="weapons" aria-label="Weapons"><i data-icon="bolt"></i><span data-t="ZAP" data-s="1"></span></button>
-    <button class="round amber" data-sheet="laws" aria-label="Gravity and speed"><i data-icon="gee"></i><span data-t="GRAVITY" data-s="1"></span></button>
+    <button class="round amber" data-sheet="laws" aria-label="Gravity and speed"><i data-icon="gee"></i><span data-t="LAB" data-s="1"></span></button>
     <button class="round amber" data-sheet="data" aria-label="Readouts"><i data-icon="bars"></i><span data-t="DATA" data-s="1"></span></button>
   </nav>
 
   <footer class="foot">
     <div class="drive">
       <button class="big" id="bPlay"></button>
-      <button class="big small" id="bReset" aria-label="Reset" data-t="RESET" data-s="1" data-c="#0a2c7c"></button>
+      <button class="big small" id="bReset" aria-label="Reset" data-t="RESET" data-s="1" data-c="#0b1030"></button>
     </div>
     <div class="toggles">
-      <button class="pill" data-opt="freeze"><span data-t="FREEZE" data-s="1"></span></button>
-      <button class="pill" data-opt="slowmo"><span data-t="SLOW" data-s="1"></span></button>
-      <button class="pill" data-opt="labels"><span data-t="NAMES" data-s="1"></span></button>
-      <button class="pill" data-opt="grid"><span data-t="GRID" data-s="1"></span></button>
-      <button class="pill" id="bSound"><span data-t="SOUND" data-s="1"></span></button>
+      <button class="switch" data-opt="freeze"><i></i><span data-t="FREEZE" data-s="1"></span></button>
+      <button class="switch" data-opt="slowmo"><i></i><span data-t="SLOW" data-s="1"></span></button>
+      <button class="switch" data-opt="labels"><i></i><span data-t="NAMES" data-s="1"></span></button>
+      <button class="switch" data-opt="grid"><i></i><span data-t="GRID" data-s="1"></span></button>
+      <button class="switch" id="bSound"><i></i><span data-t="SOUND" data-s="1"></span></button>
     </div>
   </footer>
 </div>
@@ -164,6 +201,7 @@
 <script src="shared/data.js"></script>
 <script src="shared/sim.js"></script>
 <script src="shared/gl.js"></script>
+<script src="shared/maps.js"></script>
 <script src="shared/render.js"></script>
 <script src="shared/audio.js"></script>
 <script src="shared/app.js"></script>
@@ -182,6 +220,7 @@
     defense: { tag: 'Rescue Plan' }
   };
   for (const p of PRESETS) Object.assign(p, RENAME[p.id]);
+  SLOTS.forEach((q, i) => { q.universe = 'ABC'[i]; q.sub = ''; q.accent = ['#7cc4ff', '#ff8b75', '#ffc23a'][i]; });
 
   /* ---------- a hand-made 5×7 pixel font (five columns per glyph, top bit first) ---------- */
   const GLYPHS = {
@@ -198,46 +237,53 @@
     '×': '2214081422', '÷': '08082A0808', '°': '0609090600', '⊕': '1C2A7F2A1C', '·': '0000080000', '~': '0804081008',
     '^': '0402010204', '▶': '007F3E1C08', '⏸': '7F7F007F7F'
   };
-  const SUPER = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-' };
+  // small raised digits for powers of ten, three columns each
+  const RAISED = { '⁰': '1F111F', '¹': '121F10', '²': '1D1517', '³': '15151F', '⁴': '07041F', '⁵': '17151D', '⁶': '1F151D', '⁷': '01011F', '⁸': '1F151F', '⁹': '17151F', '⁻': '040404' };
   const clean = str => String(str)
-    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => '^' + [...m].map(c => SUPER[c]).join(''))
-    .replace(/[’‘]/g, "'").replace(/[—–]/g, '-').replace(/≥/g, '>').replace(/≈/g, '~').replace(/½/g, '1/2')
+    .replace(/[’‘]/g, "'").replace(/[—–]/g, '-').replace(/≥/g, '>').replace(/≈/g, '~').replace(/½/g, '1/2').replace(/₂/g, '2')
     .toUpperCase();
 
+  // letters are only as wide as they need to be; digits stay equal so readouts don't jitter
+  const columns = {};
+  function cols(ch) {
+    if (columns[ch]) return columns[ch];
+    const hex = GLYPHS[ch] || RAISED[ch];
+    if (!hex) return (columns[ch] = [0, 0, 0]);
+    let list = hex.match(/../g).map(h => parseInt(h, 16));
+    if (!/[0-9]/.test(ch)) { while (list.length > 1 && !list[0]) list.shift(); while (list.length > 1 && !list[list.length - 1]) list.pop(); }
+    return (columns[ch] = list);
+  }
+  const textWidth = str => [...str].reduce((w, ch) => w + cols(ch).length + 1, 0) - 1;
   function glyphs(ctx, str, x, y, color, s) {
     ctx.fillStyle = color;
-    for (let i = 0; i < str.length; i++) {
-      const g = GLYPHS[str[i]];
-      if (!g) continue;
-      for (let c = 0; c < 5; c++) {
-        const bits = parseInt(g.substr(c * 2, 2), 16);
-        for (let r = 0; r < 7; r++) if (bits & (1 << r)) ctx.fillRect(x + (i * 6 + c) * s, y + r * s, s, s);
-      }
+    for (const ch of str) {
+      const list = cols(ch);
+      list.forEach((bits, c) => { for (let r = 0; r < 7; r++) if (bits & (1 << r)) ctx.fillRect(x + c * s, y + r * s, s, s); });
+      x += (list.length + 1) * s;
     }
   }
-  // A canvas holding (optionally word-wrapped) pixel text; s = CSS pixels per font pixel
-  function pixelText(str, s = 1, color = '#fff', maxW = 0, shadow = true) {
-    const per = maxW ? Math.max(4, Math.floor(maxW / (6 * s))) : 999;
+  // Text sizes 1, 2 and 3, snapped so that every font pixel covers a whole number of screen pixels
+  const DPR = Math.max(1, window.devicePixelRatio || 1), narrow = Math.min(innerWidth, innerHeight) < 380;
+  const dots = s => Math.max(1, Math.round((s === 0 ? 1.34 : s === 1 ? (narrow ? 1.4 : 1.55) : s === 2 ? 2 : s === 3 ? 2.67 : s) * DPR));
+  // A canvas holding (optionally word-wrapped) pixel text
+  function pixelText(str, s = 1, color = '#fff', maxW = 0) {
+    const k = dots(s), per = maxW ? maxW * DPR / k : 1e9;
     const lines = [];
     for (const para of clean(str).split('\n')) {
       let line = '';
       for (const word of para.split(' ')) {
         const next = line ? line + ' ' + word : word;
-        if (next.length > per && line) { lines.push(line); line = word; } else line = next;
+        if (line && textWidth(next) > per) { lines.push(line); line = word; } else line = next;
       }
       lines.push(line);
     }
-    const w = Math.max(1, ...lines.map(l => l.length * 6 - 1)) + 1, h = lines.length * 10 - 2;
-    const dpr = 2, c = el('canvas', 'px');
-    c.width = w * s * dpr; c.height = h * s * dpr;
-    c.style.width = `${w * s}px`; c.style.height = `${h * s}px`;
-    c.style.maxWidth = '100%'; c.style.objectFit = 'contain';
+    const w = Math.max(1, ...lines.map(textWidth)), h = lines.length * 11 - 4;
+    const c = el('canvas', 'px');
+    c.width = w * k; c.height = h * k;
+    c.style.width = `${w * k / DPR}px`; c.style.height = `${h * k / DPR}px`;
     const ctx = c.getContext('2d');
-    lines.forEach((l, i) => {
-      if (shadow) glyphs(ctx, l, s * dpr, (i * 10 + 1) * s * dpr, 'rgba(0,0,0,.5)', s * dpr);
-      glyphs(ctx, l, 0, i * 10 * s * dpr, color, s * dpr);
-    });
-    c.setAttribute('aria-label', str);
+    lines.forEach((l, i) => glyphs(ctx, l, 0, i * 11 * k, color, k));
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', str);
     return c;
   }
   // only redraw a label when its words change
@@ -256,36 +302,51 @@
     bolt: ['....####.', '...####..', '..####...', '.#######.', '....###..', '...###...', '..###....', '..##.....', '.#.......'],
     gee: ['..#####..', '.##...##.', '##.......', '##.......', '##..####.', '##....##.', '##....##.', '.##..###.', '..####.#.'],
     bars: ['......##.', '......##.', '...##.##.', '...##.##.', '...##.##.', '##.##.##.', '##.##.##.', '##.##.##.', '#########'],
+    rock: ['...####..', '..######.', '.####.###', '.###..###', '######.##', '##.######', '.#######.', '..#####..', '.........'],
+    atom: ['...###...', '..#...#..', '.#######.', '#.#...#.#', '#.#.#.#.#', '#.#...#.#', '.#######.', '..#...#..', '...###...'],
+    hole: ['.........', '..#####..', '.#.....#.', '#..###..#', '#.#####.#', '#..###..#', '.#.....#.', '..#####..', '.........'],
+    broken: ['..##.##..', '.###.###.', '####.####', '###.#####', '####..###', '#####.###', '.###.###.', '..#.###..', '.........'],
     ping: ['....#....', '...###...', '...###...', '..#.#.#..', '..#.#.#..', '.#######.', '.###.###.', '#########', '.........']
   };
   function icon(name, s = 3, color = '#fff') {
-    const rows = ICONS[name], c = el('canvas', 'px');
-    c.width = 9 * s; c.height = 9 * s;
+    const rows = ICONS[name], c = el('canvas', 'px'), k = Math.max(1, Math.round(s * DPR));
+    c.width = c.height = 9 * k;
+    c.style.width = c.style.height = `${9 * k / DPR}px`;
     const ctx = c.getContext('2d');
-    rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') { ctx.fillStyle = color; ctx.fillRect(x * s, y * s, s, s); } }));
+    ctx.fillStyle = color;
+    rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') ctx.fillRect(x * k, y * k, k, k); }));
     return c;
   }
 
   /* ---------- the game ---------- */
   const screen = $('screen');
   let sheet = null;
+  const taken = [];       // where this frame's names already are
   const app = Lab.app.create({
     canvas: $('gl'), overlay: $('overlay'), touch: true, detail: 0.72, letterbox: false,
-    render: { pixel: 2, texW: 512, sky: [0.03, 0.055, 0.2], nebula: 0.25 },
+    render: { pixel: 2, texW: 512, sky: [0.043, 0.063, 0.188] },
     size: () => [screen.clientWidth, screen.clientHeight],
     insets: () => {
       const s = $('sheet'), side = sheet && s.offsetWidth < screen.clientWidth - 4;
-      return { left: 4, right: side ? s.offsetWidth + 4 : 4, top: 40, bottom: sheet && !side ? s.offsetHeight + 4 : 20 };
+      const a = $('alert'), shown = upright() && !sheet && a.classList.contains('show');
+      return { left: 4, right: side ? s.offsetWidth + 4 : 4, top: shown ? a.offsetTop + a.offsetHeight + 16 : 64, bottom: sheet && !side ? s.offsetHeight + 4 : 20 };
     },
+    skin: { outline: '#050816', arrowWidth: 4, handle: '#ffffff',  aim: '#ff8126', aimText: '#ffc23a', hole: '#b06ae0' },
     drawText(ctx, str, x, y, color) {
       // draw straight into the low-resolution buffer so the letters stay crisp
-      const m = ctx.getTransform(), t = clean(str);
-      const w = t.length * 6 - 1;
-      let px = Math.round(m.a * x + m.e - w / 2);
-      const py = Math.round(m.d * y + m.f - 3);
-      px = Math.max(1, Math.min(ctx.canvas.width - w - 1, px));
+      const m = ctx.getTransform(), t = clean(str), w = textWidth(t);
+      const px = Math.max(2, Math.min(ctx.canvas.width - w - 2, Math.round(m.a * x + m.e - w / 2)));
+      let py = Math.round(m.d * y + m.f - 3);
+      // step aside when two names would land on top of each other
+      const hits = q => taken.find(r => px < r[0] + r[2] + 3 && px + w + 3 > r[0] && Math.abs(q - r[1]) < 10);
+      for (const way of [-1, 1]) {
+        let q = py;
+        for (let n = 0; n < 4 && hits(q); n++) q = hits(q)[1] + way * 10;
+        if (!hits(q) && q > 26) { py = q; break; }
+      }
+      taken.push([px, py, w]);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]]) glyphs(ctx, t, px + dx, py + dy, '#050a22', 1);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) glyphs(ctx, t, px + dx, py + dy, '#050816', 1);
       glyphs(ctx, t, px, py, color, 1);
       ctx.restore();
     }
@@ -295,44 +356,61 @@
   window.__lab = app;
   opts.roche = false; opts.trails = false; opts.grid = true;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const portrait = () => screen.clientHeight > screen.clientWidth * 1.1;
-  cfg.rotate = portrait() ? Math.PI / 2 : 0;       // stack the worlds to suit a tall screen
+  const upright = () => screen.clientHeight > screen.clientWidth * 1.1;
+  cfg.rotate = upright() ? Math.PI / 2 : 0;       // stack the worlds to suit a tall screen
 
   all('[data-t]').forEach(n => write(n, n.dataset.t, +n.dataset.s, n.dataset.c || '#fff'));
   all('[data-icon]').forEach(n => n.appendChild(icon(n.dataset.icon)));
   write($('brand'), 'WORLD WATCH', 2);
-  $('aIcon').appendChild(icon('ping', 3, '#3b1600'));
 
-  /* ---------- planet portraits, crunched down to pixel art ---------- */
+  // arrows and rings come out of the browser soft-edged: make every overlay pixel fully on or off
+  app.on('frame', () => {
+    taken.length = 0;
+    if (reduceMotion) state.flash = 0;
+    const c = app.renderer.ctx, w = c.canvas.width, h = c.canvas.height, img = c.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) d[i] = d[i] > 90 ? 255 : 0;
+    c.putImageData(img, 0, 0);
+  });
+
+  /* ---------- planet portraits as pixel art ---------- */
   const portraits = {};
-  function portrait32(type) {
+  function portrait(type, s = 2) {
+    const N = 28;
     if (!portraits[type]) {
-      const big = app.renderer.thumbnail(type, 96);
-      const c = el('canvas'); c.width = c.height = 24;
+      const c = el('canvas'); c.width = c.height = N;
       const ctx = c.getContext('2d');
-      ctx.drawImage(big, 0, 0, 24, 24);
-      const img = ctx.getImageData(0, 0, 24, 24), d = img.data;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(app.renderer.thumbnail(type, N * 4), 0, 0, N, N);
+      const img = ctx.getImageData(0, 0, N, N), d = img.data;
       for (let i = 0; i < d.length; i += 4) {
-        for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round(d[i + k] * 1.15 / 42) * 42);
-        d[i + 3] = d[i + 3] > 90 ? 255 : 0;
+        if (d[i + 3] < 90) { d[i + 3] = 0; continue; }
+        d.set(Lab.render.snap(d[i], d[i + 1], d[i + 2]), i);
+        d[i + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
       portraits[type] = c;
     }
-    const copy = el('canvas', 'px'); copy.width = copy.height = 24;
-    copy.style.width = copy.style.height = '40px';
+    const copy = el('canvas', 'px'), k = Math.round(s * DPR);
+    copy.width = copy.height = N;
+    copy.style.width = copy.style.height = `${N * k / DPR}px`;
     copy.getContext('2d').drawImage(portraits[type], 0, 0);
     return copy;
   }
 
+  /* ---------- sounds of the handset itself ---------- */
+  const click = (name, gain = 0.6) => app.audio.play(name, { fixed: true, gain });
+
   /* ---------- alerts ---------- */
   let alertTimer = null, alertHold = 0;
-  function alertBox(title, sub, bad, ms = 3400, priority = false) {
+  const mood = m => { $('device').classList.toggle('mood-watch', m === 'watch'); $('device').classList.toggle('mood-alarm', m === 'alarm'); };
+  function alertBox(title, sub, bad, ms = 3400, priority = false, pic = 'ping', quiet = false) {
     if (!priority && performance.now() < alertHold) return;
     if (priority) alertHold = performance.now() + 2200;
-    const box = $('alert'), width = screen.clientWidth - 70;
-    $('aLines').replaceChildren(pixelText(title, 2, '#fff', width), pixelText(sub, 1, '#3b1600', width, false));
+    const box = $('alert'), width = (box.clientWidth || screen.clientWidth - 18) - 16 - 9 - 30;
+    $('aIcon').replaceChildren(icon(pic, 3, '#3a1d1a'));
+    $('aLines').replaceChildren(pixelText(title, 2, '#fff', width), pixelText(sub, 1, bad ? '#ffee8a' : '#3a1d1a', width));
     box.className = `alert show${bad ? ' bad' : ''}`;
+    if (!quiet) click('phone-alert', 0.5);
     clearTimeout(alertTimer);
     alertTimer = setTimeout(() => box.classList.remove('show'), ms);
   }
@@ -343,8 +421,9 @@
     if (title.startsWith('ANTIMATTER CORE')) sub = 'Core charge fired.';
     if (title.startsWith('ROGUE')) alertBox('NEW SIGHTING', 'LOCATION: ????\nROGUE BLACK HOLE', true);
     else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
-    else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) alertBox('INCURSION!', `LOCATION: ${place()}\n${title.replace('IMPACT: ', '')}`, true);
+    else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${place()}\n${title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
     else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
+    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', 'GRAVITY IS STRETCHING THE SMALLER WORLD APART.', false); }
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
@@ -352,12 +431,12 @@
   let zoomBack = null;
   app.on('lost', ({ body, how }) => {
     const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
-    alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true);
+    alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true, 'broken', true);
     if (!reduceMotion) {
       state.glitch = 1;
       screen.classList.remove('jolt'); void screen.offsetWidth; screen.classList.add('jolt');
     }
-    app.audio.tone('square', 900, 60, 0.5, 0.06);
+    app.audio.play('phone-static', { fixed: true, gain: 0.7 });
     if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([60, 40, 90]);
     app.follow('free');
     cam.tz = Math.max(2, cam.tz * 0.45);
@@ -367,14 +446,17 @@
 
   /* ---------- sheets ---------- */
   let slot = 0, weaponChoice = 'impactor', bombTarget = 0;
-  const opt = (label, on, fn, cls = '', s = 1) => {
+  const sheetW = () => ($('sheet').clientWidth || screen.clientWidth) - 16;
+  // `share` is how many buttons sit side by side, so long labels know where to wrap
+  const opt = (label, on, fn, cls = '', s = 1, share = 1) => {
     const b = el('button', `opt ${cls}${on ? ' on' : ''}`);
-    b.appendChild(pixelText(label, s));
+    b.appendChild(pixelText(label, s, '#fff', (sheetW() - 6 * (share - 1)) / share - 10));
+    b.setAttribute('aria-pressed', !!on);
     b.onclick = fn;
     return b;
   };
   const row = (...kids) => { const r = el('div', 'row'); r.append(...kids); return r; };
-  const note = (text, color = '#bcd3ff') => pixelText(text, 1, color, screen.clientWidth - 24, false);
+  const note = (text, color = '#d4f1ff') => pixelText(text, 1, color, sheetW());
 
   function slider(label, value, min, max, step, fmt, onInput, onDone) {
     const box = el('div'), head = el('div', 'label'), name = el('span'), val = el('span'), input = el('input');
@@ -391,10 +473,10 @@
 
   const SHEETS = {
     sightings: ['SIGHTINGS', body => {
-      const list = el('div', 'list'); list.style.display = 'flex'; list.style.flexDirection = 'column'; list.style.gap = '6px';
+      const list = el('div', 'stack');
       for (const p of PRESETS) {
         const b = el('button', 'opt' + (cfg.preset === p.id ? ' on' : ''));
-        b.append(pixelText(p.name, 1, '#fff', screen.clientWidth - 40), pixelText(p.tag, 1, '#ffd9a0'));
+        b.append(pixelText(p.name, 1, '#fff', sheetW() - 24), pixelText(p.tag, 1, cfg.preset === p.id ? '#3a1d1a' : '#ffc23a', sheetW() - 24));
         b.onclick = () => { closeSheet(); app.loadPreset(p.id, true); alertBox('NEW SIGHTING', `LOCATION: ????\n${p.name}`, false); };
         list.appendChild(b);
       }
@@ -406,19 +488,20 @@
         cfg.mode = m; cfg.stagger = m === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0; cfg.aims = [null, null, null];
         app.build(false); renderSheet();
       };
-      body.appendChild(row(opt('3 AT ONCE', cfg.mode === 'triple', mode('triple')), opt('2 THEN 1', cfg.mode === 'staggered', mode('staggered')), opt('DUEL', cfg.mode === 'double', mode('double'))));
+      body.appendChild(row(opt('3 AT ONCE', cfg.mode === 'triple', mode('triple'), '', 1, 3), opt('2 + 1', cfg.mode === 'staggered', mode('staggered'), '', 1, 3), opt('DUEL', cfg.mode === 'double', mode('double'), '', 1, 3)));
       const count = cfg.mode === 'double' ? 2 : 3;
       if (slot >= count) slot = 0;
       body.appendChild(row(...cfg.slots.slice(0, count).map((s, i) => {
         const b = el('button', 'opt' + (i === slot ? ' on' : ''));
-        b.append(portrait32(s.type), pixelText(BODIES[s.type].name, 1));
+        b.append(portrait(s.type), pixelText(`${'ABC'[i]}`, 2));
+        b.setAttribute('aria-label', `World ${'ABC'[i]}: ${BODIES[s.type].name}`);
         b.onclick = () => { slot = i; renderSheet(); };
         return b;
       })));
       const grid = el('div', 'planets');
       for (const key of BODY_ORDER) {
         const b = el('button', 'opt' + (cfg.slots[slot].type === key ? ' go' : ''));
-        b.append(portrait32(key), pixelText(BODIES[key].name.slice(0, 7), 1));
+        b.append(portrait(key), pixelText(BODIES[key].name, 1));
         b.setAttribute('aria-label', BODIES[key].name);
         b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; app.build(false); renderSheet(); };
         grid.appendChild(b);
@@ -433,12 +516,18 @@
 
     weapons: ['ZAP A WORLD', body => {
       const pick = w => () => { weaponChoice = w; renderSheet(); };
-      body.appendChild(row(opt('IMPACTOR', weaponChoice === 'impactor', pick('impactor')), opt('ANTIMATTER', weaponChoice === 'antimatter', pick('antimatter')), opt('BLACK HOLE', weaponChoice === 'blackhole', pick('blackhole'))));
+      const list = el('div', 'stack');
+      for (const [key, name, pic] of [['impactor', 'ASTEROID', 'rock'], ['antimatter', 'ANTIMATTER', 'atom'], ['blackhole', 'BLACK HOLE', 'hole']]) {
+        const b = opt(name, weaponChoice === key, pick(key), 'line');
+        b.prepend(icon(pic, 2));
+        list.appendChild(b);
+      }
+      body.appendChild(list);
       const w = app.WEAPONS[weaponChoice];
       const info = el('div');
       const paint = () => {
         const r = app.weaponReadout(weaponChoice);
-        write(info, `${r.title}\n${r.lines.join('\n')}`, 1, '#bcd3ff', screen.clientWidth - 24);
+        write(info, `${r.title}\n${r.lines.join('\n')}`, 1, '#d4f1ff', sheetW());
       };
       body.appendChild(slider('POWER', state.weapon.power[weaponChoice], w.min, w.max, w.step, () => '', v => { state.weapon.power[weaponChoice] = v; paint(); }));
       paint();
@@ -446,13 +535,13 @@
       body.appendChild(opt('ARM IT', false, () => { closeSheet(); app.selectWeapon(weaponChoice); }, 'bad', 2));
       body.appendChild(note('PLASMA CANNONS'));
       body.appendChild(row(
-        opt('PUSH APART', false, () => { closeSheet(); app.cannons(); }, 'go'),
-        opt('SABOTAGE', false, () => { closeSheet(); app.doom(); }, 'bad')
+        opt('PUSH APART', false, () => { closeSheet(); app.cannons(); }, 'go', 1, 2),
+        opt('SABOTAGE', false, () => { closeSheet(); app.doom(); }, 'bad', 1, 2)
       ));
       const targets = sim.bodies.slice(0, 3);
       if (bombTarget >= targets.length) bombTarget = 0;
       body.appendChild(note('ANTIMATTER CORE BOMB'));
-      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }))));
+      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }, '', 1, 3))));
       body.appendChild(opt('DETONATE CORE', false, () => { closeSheet(); app.bomb(bombTarget); }, 'bad'));
     }],
 
@@ -463,11 +552,11 @@
       body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild));
       body.appendChild(slider('IMPACT ANGLE', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild));
       body.appendChild(note('PLAYBACK SPEED'));
-      body.appendChild(row(...[0.1, 0.35, 1, 2.5].map(v => opt(`${v}×`, state.timeScale === v, () => { state.timeScale = v; renderSheet(); }))));
+      body.appendChild(row(...[0.1, 0.35, 1, 2.5].map(v => opt(`${v}×`, state.timeScale === v, () => { state.timeScale = v; renderSheet(); }, '', 1, 4))));
     }],
 
     data: ['READINGS', body => {
-      const out = el('div'); out.id = 'dataOut'; out.style.display = 'flex'; out.style.flexDirection = 'column'; out.style.gap = '7px';
+      const out = el('div'); out.id = 'dataOut'; out.style.display = 'flex'; out.style.flexDirection = 'column'; out.style.gap = '12px';
       body.appendChild(out);
       renderData();
     }]
@@ -476,16 +565,16 @@
   function renderData() {
     const out = $('dataOut');
     if (!out) return;
-    const r = app.readouts(), f = sim.fate(), w = screen.clientWidth - 24;
+    const r = app.readouts(), f = sim.fate(), w = sheetW();
     const line = (a, b, color = '#fff') => {
       const d = el('div', 'label');
-      d.append(pixelText(a, 1, '#8fb4ff'), pixelText(b, 1, color));
+      d.append(pixelText(a, 1, '#7cc4ff'), pixelText(b, 1, color));
       return d;
     };
     const kids = [
       line('TOTAL MOMENTUM', r.total === 0 ? '~0' : formatSci(r.total, 1), '#7dffb0'),
       ...r.bodies.map(b => line(b.body.name, b.body.absorbed ? 'ABSORBED' : `${formatSci(b.p, 1)}`, b.body.accent)),
-      pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#bcd3ff', w, false),
+      pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#d4f1ff', w),
       line('MOTION ENERGY', `${formatSci(r.keJ, 1)} J`, '#7dd3fc'),
       line('GRAVITY ENERGY', `${formatSci(r.peJ, 1)} J`, '#c4b5fd'),
       line('HEAT', `${formatSci(r.heatJ, 1)} J`, '#fdba74')
@@ -523,6 +612,13 @@
     all('[data-sheet]').forEach(b => b.classList.remove('on'));
     app.fitView();
   }
+  // every press has a click: a thunk for buttons, a tick for switches
+  $('device').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if ($('device').classList.contains('off')) { e.stopPropagation(); return powerOn(); }
+    click(b.classList.contains('switch') ? 'phone-toggle' : 'phone-button');
+  }, true);
   all('[data-sheet]').forEach(b => b.onclick = () => openSheet(b.dataset.sheet));
   $('bClose').onclick = closeSheet;
 
@@ -549,7 +645,8 @@
     if (k === 'freeze') { state.frozeThisRun = false; if (opts[k]) alertBox('FREEZE ON', 'TIME STOPS AT THE MOMENT OF IMPACT.', false, 2200); }
     syncOpts();
   });
-  $('bSound').onclick = () => $('bSound').classList.toggle('on', app.audio.toggle());
+  const syncSound = () => { $('bSound').classList.toggle('on', app.audio.enabled); $('bSound').setAttribute('aria-pressed', app.audio.enabled); };
+  $('bSound').onclick = () => { app.audio.toggle(); syncSound(); click('phone-toggle'); };
   $('armed').onclick = () => app.selectWeapon(null);
   app.on('weapon', () => $('armed').classList.toggle('show', !!state.weapon.type));
   app.on('fired', () => app.selectWeapon(null));
@@ -563,8 +660,8 @@
     SHEETS.freeze = [info.title === 'WEAPON IMPACT' ? 'IMPACT!' : 'FROZEN', body => {
       for (const [k, v] of info.rows) {
         const d = el('div');
-        d.append(pixelText(k, 1, '#8fb4ff', screen.clientWidth - 24), pixelText(v, 1, '#fff', screen.clientWidth - 24));
-        d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '3px';
+        d.append(pixelText(k, 1, '#7cc4ff', sheetW()), pixelText(v, 1, '#fff', sheetW()));
+        d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '6px';
         body.appendChild(d);
       }
       body.appendChild(opt('▶ SLOW-MO', false, () => { closeSheet(); app.resumeSlow(); }, 'go', 2));
@@ -574,22 +671,39 @@
     app.fitView();
   });
 
-  app.on('loaded', () => { syncPlay(); if (sheet === 'freeze') closeSheet(); });
+  const syncBars = () => all('#bars i').forEach((n, i) => {
+    const b = sim.bodies[i];
+    n.style.display = b ? '' : 'none';
+    n.classList.toggle('on', !!b && !b.destroyed && !b.absorbed && !state.lostSeen.has(b.id));
+  });
+  app.on('loaded', () => { syncPlay(); mood(''); if (sheet === 'freeze') closeSheet(); });
 
   app.on('ui', () => {
-    write($('hSpeed'), `${sim.peakSpeedKms.toFixed(1)} KM/S`);
+    syncBars();
+    write($('hSpeed'), `${sim.peakSpeedKms.toFixed(1)} KM/S`, 0);
     const T = Math.round(sim.peakTemp);
-    write($('hTemp'), `${T.toLocaleString('en-US')} K`, 1, T > 5000 ? '#ff8a75' : T > 900 ? '#ffb45c' : '#fff');
+    write($('hTemp'), `${T.toLocaleString('en-US')} K`, 0, T > 5000 ? '#ff8a75' : T > 900 ? '#ffb45c' : '#fff');
     const r = app.readouts();
-    write($('hMom'), r.total === 0 ? '~0 NET' : formatSci(r.total, 1), 1, '#7dffb0');
+    write($('hMom'), r.total === 0 ? '~0 NET' : formatSci(r.total, 1), 0, '#a5d84a');
     if (sheet === 'data') renderData();
   });
 
   new ResizeObserver(() => app.resize()).observe(screen);
   syncOpts();
+  syncSound();
   opts.freeze = false;
-  app.start('triple');
-  alertBox('NEW SIGHTING', 'LOCATION: ????\nTHREE EARTHS INBOUND', false, 3600);
+  app.start('triple', false);
+  write($('bPlay'), 'POWER ON', 2);
+  $('powerArt').appendChild(portrait('earth', 4));
+  function powerOn() {
+    const d = $('device');
+    d.classList.remove('off'); d.classList.add('waking');
+    setTimeout(() => d.classList.remove('waking'), 700);
+    click('phone-power', 0.8);
+    app.loadPreset('triple', true);
+    syncPlay();
+    setTimeout(() => alertBox('NEW SIGHTING', 'LOCATION: ????\nTHREE EARTHS INBOUND', false, 3200), reduceMotion ? 0 : 600);
+  }
 })();
 </script>
 </body>

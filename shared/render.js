@@ -1,11 +1,43 @@
-/* WebGL2 renderer shared by both pages: procedural planet surfaces, deforming lit meshes,
- * atmospheres, debris, particles, bloom and screen-space shockwaves. No external assets. */
+/* The phone's renderer: a low-resolution screen with a fixed set of colors. Worlds are lit in
+ * flat steps, blasts are hard-edged, and every pixel is snapped to PALETTE with a dither. */
 (function (root) {
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER, MATERIALS } = Lab.data;
   const { LIGHT, FULL_VS, NOISE3, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb } = Lab.gl;
 
+
+  const PALETTE = ('050816 0b1030 131c52 24378c 2156c8 3d8bf0 7cc4ff d4f1ff 1c7a8c 58c9c8 a6ece2 1d6b34 4caf3a a5d84a ' +
+    '3a1d1a 6b3a26 a3623a d49a62 f0cf95 fff0cc 5a1016 a81f1a e8402a ff8126 ffc23a ffee8a ' +
+    '2c2f42 55596e 8b90a3 c3c8d6 ffffff 5b3a8c b06ae0').split(' ').map(h => [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)));
+  // nearest palette color for every RGB cell, compared the way eyes do (OKLab)
+  const LUT = 32;
+  function paletteLut() {
+    const lin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const lab = ([r, g, b]) => {
+      r = lin(r / 255); g = lin(g / 255); b = lin(b / 255);
+      const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+      return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+    };
+    const labs = PALETTE.map(lab), out = new Uint8Array(LUT * LUT * LUT * 4);
+    for (let b = 0, k = 0; b < LUT; b++) for (let g = 0; g < LUT; g++) for (let r = 0; r < LUT; r++, k += 4) {
+      const c = lab([r, g, b].map(v => v / (LUT - 1) * 255));
+      let best = 0, bd = 9;
+      for (let i = 0; i < labs.length; i++) {
+        const q = labs[i], d = (c[0] - q[0]) ** 2 + 1.6 * ((c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2);
+        if (d < bd) { bd = d; best = i; }
+      }
+      out.set(PALETTE[best], k); out[k + 3] = 255;
+    }
+    return out;
+  }
+
+  let cube = null;
+  const snap = (r, g, b) => {
+    cube = cube || paletteLut();
+    const i = v => Math.round(v / 255 * (LUT - 1)), k = (i(b) * LUT * LUT + i(g) * LUT + i(r)) * 4;
+    return cube.subarray(k, k + 3);
+  };
 
   /* ------------------------------------------------------------------ shaders */
 
@@ -14,7 +46,7 @@
   precision highp float;
   in vec2 v_uv;
   out vec4 o;
-  uniform int u_type;
+  uniform int u_type; uniform sampler2D u_coast;
   ${NOISE3}
   // returns (bowl, rim, random) for a field of craters
   vec3 craters(vec3 p, float freq, float density) {
@@ -61,23 +93,18 @@
       col = mix(vec3(0.80, 0.52, 0.24), vec3(0.99, 0.90, 0.66), smoothstep(0.28, 0.70, t));
       col = mix(col, vec3(1.0, 0.96, 0.84), smoothstep(0.55, 0.9, fbm(p * 5.0 + w * 3.0)) * 0.6);
     } else if (u_type == 2) {                  // Earth
-      vec3 w = vec3(fbm(p * 2.2), fbm(p * 2.2 + 31.0), fbm(p * 2.2 + 57.0)) - 0.5;
-      float h = fbm(p * 1.7 + w * 1.5 + 2.4) + 0.12 * (fbm(p * 9.0) - 0.5);
-      float land = smoothstep(0.505, 0.52, h);
-      vec3 sea = mix(vec3(0.012, 0.07, 0.24), vec3(0.03, 0.22, 0.47), smoothstep(0.35, 0.50, h));
-      sea = mix(sea, vec3(0.08, 0.45, 0.55), smoothstep(0.485, 0.508, h));
-      float moist = fbm(p * 4.0 + 12.0);
-      vec3 ground = mix(vec3(0.07, 0.27, 0.09), vec3(0.22, 0.42, 0.14), moist);
-      float desert = smoothstep(0.10, 0.0, abs(al - 0.27) - 0.07) * smoothstep(0.58, 0.42, moist);
-      ground = mix(ground, vec3(0.76, 0.62, 0.38), desert);
-      ground = mix(ground, vec3(0.43, 0.36, 0.25), smoothstep(0.58, 0.66, h));
-      ground = mix(ground, vec3(0.92, 0.93, 0.95), smoothstep(0.68, 0.73, h));
-      ground = mix(ground, vec3(0.40, 0.42, 0.34), smoothstep(0.60, 0.72, al));
+      float h = fbm(p * 5.0) - 0.5;
+      float land = smoothstep(0.45, 0.55, texture(u_coast, vec2(v_uv.x + 0.5, v_uv.y)).r);
+      float shelf = textureLod(u_coast, vec2(v_uv.x + 0.5, v_uv.y), 3.5).r;
+      vec3 sea = mix(vec3(0.10, 0.30, 0.76), vec3(0.22, 0.52, 0.92), smoothstep(0.08, 0.35, shelf));
+      vec3 ground = mix(vec3(0.16, 0.46, 0.20), vec3(0.32, 0.68, 0.24), smoothstep(-0.08, 0.14, h));
+      float dry = smoothstep(0.10, 0.02, abs(al - 0.25) - 0.06 + h * 0.25);      // the desert belts
+      ground = mix(ground, vec3(0.84, 0.64, 0.38), dry);
+      ground = mix(ground, vec3(0.48, 0.52, 0.34), smoothstep(0.64, 0.74, al));
       col = mix(sea, ground, land);
-      float ice = smoothstep(0.76, 0.80, al + 0.16 * (fbm(p * 7.0) - 0.5));
-      col = mix(col, vec3(0.93, 0.96, 1.0), ice);
-      float city = land * (1.0 - ice) * smoothstep(0.55, 0.72, fbm(p * 11.0)) * step(0.55, noise(p * 90.0)) * smoothstep(0.62, 0.56, h);
-      alpha = land < 0.5 ? 1.0 - ice : 0.45 * city;
+      float cold = lat < 0.0 ? 0.74 : 0.80;
+      col = mix(col, vec3(0.93, 0.97, 1.0), smoothstep(cold, cold + 0.02, al + 0.12 * h));
+      alpha = 1.0;
     } else if (u_type == 3) {                  // Moon
       float n = fbm(p * 5.0);
       col = vec3(0.58, 0.57, 0.56) * (0.8 + 0.4 * n);
@@ -151,12 +178,15 @@
     o = vec4(clamp(col, 0.0, 1.0), alpha);
   }`;
 
-  const BLACKBODY = `
-  vec3 blackbody(float T) {
-    vec3 c = mix(vec3(0.45, 0.02, 0.0), vec3(1.05, 0.2, 0.02), smoothstep(800.0, 2000.0, T));
-    c = mix(c, vec3(1.35, 0.52, 0.07), smoothstep(2000.0, 5000.0, T));
-    c = mix(c, vec3(1.5, 0.98, 0.36), smoothstep(5000.0, 11000.0, T));
-    return mix(c, vec3(1.5, 1.42, 1.15), smoothstep(12000.0, 24000.0, T));
+  // molten rock in five solid colors; white is kept for the blast itself
+  const LAVA = `
+  vec3 lava(float T) {
+    if (T < 1500.0) return vec3(0.353, 0.063, 0.086);
+    if (T < 2600.0) return vec3(0.66, 0.122, 0.102);
+    if (T < 4600.0) return vec3(0.91, 0.251, 0.165);
+    if (T < 8000.0) return vec3(1.0, 0.506, 0.149);
+    if (T < 15000.0) return vec3(1.0, 0.761, 0.227);
+    return vec3(1.0, 0.933, 0.541);
   }`;
 
   const PLANET_VS = `#version 300 es
@@ -182,7 +212,7 @@
   uniform vec3 u_lightCol[4];
   uniform vec4 u_scars[8];     // u, v, age, size
   uniform int u_nScars;
-  ${BLACKBODY}
+  ${LAVA}
   vec2 lonlat(vec3 q, float spin) {
     return vec2(fract((atan(q.x, q.z) + spin) / 6.2831853), asin(clamp(q.y, -1.0, 1.0)) / 3.14159265 + 0.5);
   }
@@ -230,26 +260,13 @@
     float diff = max(0.0, ndl);
     float day = smoothstep(-0.12, 0.28, ndl);
 
-    float cloud = 0.0;
-    if (u_earth == 1) {
-      cloud = textureLod(u_cloud, lonlat(q, u_spin * 1.25 + 0.6), u_lod).a;
-      float shade = textureLod(u_cloud, lonlat(q, u_spin * 1.25 + 0.64), u_lod + 0.5).a;
-      albedo *= 1.0 - 0.35 * shade * (1.0 - cloud);
-      albedo = mix(albedo, vec3(0.96, 0.97, 1.0), cloud * 0.93);
+    if (u_earth == 1) {          // a few solid white cloud banks
+      float cloud = step(0.62, textureLod(u_cloud, lonlat(q, u_spin * 1.25 + 0.6), u_lod).a);
+      albedo = mix(albedo, vec3(0.95, 0.98, 1.0), cloud);
     }
-    vec3 col = albedo * (0.035 + 1.22 * diff);
-    // warm terminator
-    col += albedo * vec3(0.22, 0.07, 0.01) * exp(-pow(ndl * 5.0, 2.0)) * (u_atm > 0.05 ? 1.0 : 0.25);
-    if (u_kind == 1) col *= mix(0.55, 1.05, pow(max(n.z, 0.0), 0.4));
-
-    if (u_earth == 1) {
-      float ocean = smoothstep(0.75, 0.95, tex.a) * (1.0 - cloud);
-      vec3 h = normalize(u_light + vec3(0.0, 0.0, 1.0));
-      col += vec3(1.0, 0.92, 0.75) * pow(max(dot(n, h), 0.0), 70.0) * ocean * 0.9;
-      float city = tex.a < 0.6 ? tex.a * 2.2 : 0.0;
-      col += vec3(1.6, 1.05, 0.45) * city * (1.0 - day) * (1.0 - cloud);
-    }
-
+    // light falls in flat steps, with the night side kept readable
+    float step3 = ndl < -0.10 ? 0.20 : ndl < 0.22 ? 0.52 : ndl < 0.62 ? 0.88 : 1.10;
+    vec3 col = albedo * step3 + vec3(0.02, 0.03, 0.09) * (1.1 - step3);
     // glow from nearby explosions
     for (int i = 0; i < 4; i++) {
       vec4 L = u_lights[i];
@@ -257,13 +274,12 @@
       vec2 d = L.xy - v_world; float dist = length(d);
       vec3 dir = normalize(vec3(d.x, -d.y, u_R * 0.5 + 0.2));
       float fall = 1.0 / (1.0 + pow(dist / L.z, 2.0));
-      col += (albedo * 0.8 + 0.06) * u_lightCol[i] * min(L.w, 1.6) * 0.38 * fall * max(0.0, dot(n, dir) + 0.25);
+      col += (albedo * 0.8 + 0.06) * u_lightCol[i] * min(L.w, 1.0) * 0.30 * fall * max(0.0, dot(n, dir) + 0.25);
     }
 
-    // atmosphere seen through the limb
-    float rim = pow(1.0 - n.z, 2.6);
-    col = mix(col, u_atmColor * (0.12 + 1.05 * day), rim * u_atm * 0.85);
-
+    // a clean edge: lit air on the day side, dark on the night side
+    float edge = smoothstep(1.0 - u_px * 1.9, 1.0 - u_px * 1.1, length(v_uv));
+    col = mix(col, ndl > 0.12 ? mix(albedo * 1.25, u_atmColor * 1.1, step(0.02, u_atm)) : albedo * 0.10, edge);
     col = mix(col, col * vec3(0.22, 0.15, 0.13), dark);
     col += ripple * vec3(0.75, 0.55, 0.38);
 
@@ -281,9 +297,10 @@
       if (u_kind == 1) { crack = smoothstep(0.2, 1.0, v) * 0.7; all *= 0.8; }
       col *= 1.0 - 0.72 * molten * (1.0 - crack);
       float swirl = smoothstep(0.28, 0.75, v);
-      col += blackbody(T) * max(crack * molten, all * (0.08 + 0.85 * swirl * swirl));
+      float heat = max(crack * molten, all * (0.25 + 0.75 * swirl));
+      col = mix(col, lava(T * (0.35 + 0.65 * heat)), smoothstep(0.12, 0.3, heat));
     }
-    col += scarGlow;
+    col += min(scarGlow, vec3(0.9, 0.5, 0.15));
 
     float a = cover * u_fade;
     o = vec4(col * a, a);
@@ -308,9 +325,8 @@
     if (r < 0.9) discard;
     vec2 dir = normalize(v_p);
     float lit = smoothstep(-0.7, 0.85, dot(vec2(dir.x, -dir.y), normalize(u_light.xy)));
-    float fall = r > 1.0 ? exp(-(r - 1.0) / (u_th * 0.34)) : smoothstep(0.9, 1.0, r) * 0.65;
-    float a = fall * u_power * (0.22 + 0.95 * lit) * (1.0 - smoothstep(1.0 + u_th * 1.3, 1.0 + u_th * 1.9, r));
-    o = vec4(u_color * a, a * 0.55);
+    if (r < 1.0 || r > 1.0 + u_th * (0.35 + 0.65 * lit)) discard;
+    o = vec4(u_color * 0.55, 1.0) * min(1.0, u_power * (0.25 + 0.5 * lit));
   }`;
 
   const GRAIN_VS = `#version 300 es
@@ -330,16 +346,16 @@
   in vec2 v_c; in vec4 v_b; in float v_seed, v_kind;
   out vec4 o;
   uniform sampler2D u_noise; uniform vec3 u_light;
-  ${BLACKBODY}
+  ${LAVA}
   void main() {
     float r = length(v_c);
     float T = v_b.a;
     if (v_kind > 0.5) {                     // gas: soft puff
       float n = texture(u_noise, v_c * 0.16 + v_seed).r;
-      float a = smoothstep(1.25, 0.1, r + (n - 0.5) * 0.7) * 0.45;
-      if (a <= 0.01) discard;
+      if (r + (n - 0.5) * 0.8 > 0.8) discard;
+      float a = 0.8;
       vec3 c = v_b.rgb * (0.65 + 0.5 * max(0.0, dot(vec2(v_c.x, -v_c.y), u_light.xy)) + 0.3 * n);
-      if (T > 900.0) c += blackbody(T) * 0.22;
+      if (T > 1500.0) c = mix(c, lava(T), 0.55);
       o = vec4(c * a, a);
       return;
     }
@@ -349,14 +365,10 @@
     vec2 c = v_c / edge;
     vec3 n = normalize(vec3(c.x, -c.y, sqrt(max(0.0, 1.0 - dot(c, c))) + 0.15));
     float rough = texture(u_noise, v_c * 0.2 + v_seed * 5.0).g;
-    vec3 col = v_b.rgb * (0.7 + 0.6 * rough) * (0.16 + 1.1 * max(0.0, dot(n, u_light)));
-    if (T > 750.0) {
-      float hot = smoothstep(750.0, 3000.0, T);
-      col = col * (1.0 - 0.6 * hot) + blackbody(T) * hot * (0.15 + 1.5 * rough * rough * rough);
-    }
-    // molten drops are soft-edged, so a pool of them reads as one body of magma
-    float a = smoothstep(edge, edge - mix(0.08, 0.5, smoothstep(1200.0, 3500.0, T)), r);
-    o = vec4(col * a, a);
+    float lit = dot(n, u_light);
+    vec3 col = v_b.rgb * (0.75 + 0.5 * rough) * (lit < 0.1 ? 0.4 : lit < 0.6 ? 0.8 : 1.15);
+    if (T > 1100.0) col = lava(T * (0.55 + 0.9 * rough));
+    o = vec4(col, 1.0);
   }`;
 
   const SPRITE_VS = `#version 300 es
@@ -384,8 +396,11 @@
   void main() {
     float r = length(v_c), a = 0.0;
     vec3 col = v_col.rgb;
-    if (v_shape < 0.5)      a = exp(-r * r * 4.0) - 0.018;                       // soft glow
-    else if (v_shape < 1.5) a = exp(-pow((r - 0.86) * 13.0, 2.0)) + 0.18 * smoothstep(0.86, 0.3, r) * step(r, 0.86);   // shock ring
+    if (v_shape < 0.5) {                                                         // ragged puff
+      float n = texture(u_noise, v_c * 0.22 + v_col.rg * 3.1 + floor(u_time * 8.0) * 0.07).r;
+      a = step(r + (n - 0.5) * 0.9, 0.52) * 0.8;
+    }
+    else if (v_shape < 1.5) a = step(abs(r - 0.86), fwidth(r) * 0.9) * step(0.3, v_col.a) / max(v_col.a, 0.01);   // shock ring
     else if (v_shape < 2.5) a = (1.0 - v_c.y * v_c.y) * smoothstep(-1.0, 0.7, v_c.x) * smoothstep(1.0, 0.75, v_c.x);   // streak
     else if (v_shape < 3.5) {                                                    // plasma beam
       float n = texture(u_noise, vec2(v_c.x * 2.0 - u_time * 1.7, v_c.y * 0.3)).r;
@@ -401,6 +416,18 @@
       a += exp(-pow((r - 0.3) * 40.0, 2.0)) * 1.6;
     }
     else { a = smoothstep(1.0, 0.9, r); }                                        // solid disc
+    if (v_shape > 6.5) {                                                         // jagged blast
+      float seed = floor(v_shape) - 7.0, age = v_col.a, ang = atan(v_c.y, v_c.x);
+      float spikes = 11.0 + mod(seed, 4.0);
+      float tooth = abs(fract(ang / 6.2831853 * spikes + seed * 0.37) - 0.5) * 2.0;
+      float reach = 0.45 + 0.55 * texture(u_noise, vec2(floor(ang / 6.2831853 * spikes + seed * 0.37) * 0.17, seed * 0.13)).r;
+      float R = mix(0.42, 1.0, tooth * tooth * reach);
+      float hole = smoothstep(0.30, 1.0, age) * 1.05;
+      if (r > R || r < hole * R) discard;
+      float k = r / R + age * 0.75;
+      o = vec4(k < 0.50 ? vec3(1.0) : k < 0.72 ? vec3(1.0, 0.933, 0.541) : k < 0.95 ? vec3(1.0, 0.761, 0.227) : k < 1.25 ? vec3(1.0, 0.506, 0.149) : vec3(0.91, 0.251, 0.165), 1.0);
+      return;
+    }
     a = max(a, 0.0) * v_col.a;
     o = vec4(col * a, a);
   }`;
@@ -417,11 +444,9 @@
   const BG_FS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_noise, u_smooth;
-  uniform vec2 u_res, u_cam; uniform float u_time, u_crimson, u_zoom, u_cell, u_neb;
+  uniform sampler2D u_noise;
+  uniform vec2 u_res, u_cam; uniform float u_time, u_crimson, u_cell;
   uniform vec3 u_base;
-  float n2(vec2 p) { return texture(u_smooth, p).r; }
-  float cloud(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 0.37) * 0.28 + n2(p * 4.3 + 0.71) * 0.17; }
   vec3 stars(vec2 px, float cell, float par, float bright) {
     vec2 q = (px + u_cam * par) / cell, i = floor(q), f = fract(q);
     vec4 h = texture(u_noise, (i + 0.5) / 256.0 + par * 0.013);
@@ -437,75 +462,30 @@
   }
   void main() {
     vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
-    vec2 p = (px + u_cam * 1.5) / 900.0;
-    vec3 col = u_base;
-    vec2 warp = vec2(cloud(p * 0.23), cloud(p * 0.23 + 0.5)) - 0.5;
-    float band = exp(-pow((px.y / u_res.y - 0.72 + (px.x / u_res.x) * 0.45 + warp.y * 0.25) * 3.2, 2.0));
-    float a = smoothstep(0.42, 0.78, cloud(p * 0.31 + warp * 0.35));
-    float b = smoothstep(0.46, 0.80, cloud(p * 0.19 - warp * 0.25 + 0.31));
-    col += vec3(0.05, 0.09, 0.22) * a * (0.35 + band);
-    col += vec3(0.16, 0.05, 0.17) * b * (0.25 + band);
-    col += vec3(0.07, 0.08, 0.11) * band * cloud(p * 1.3 + warp);
-    col *= 1.0 - 0.45 * smoothstep(0.52, 0.66, cloud(p * 0.9 + warp * 0.6 + 0.2)) * band;
-    col = mix(u_base, col, u_neb);
-    // the incursion turns the sky red
-    col = mix(col, col * vec3(2.6, 0.55, 0.45) + vec3(0.075, 0.004, 0.012) * (0.35 + a + b), u_crimson);
-    col += stars(px, 23.0 * u_cell, 1.2, 0.35) + stars(px, 61.0 * u_cell, 2.4, 0.65) + stars(px, 173.0 * u_cell, 4.0, 1.2);
-    col += stars(px, 11.0 * u_cell, 0.7, 0.16) * (0.3 + band);
-    // distant sun, off the top-left corner
-    float sd = length((px - vec2(-0.04, -0.06) * u_res) / u_res.y);
-    col += vec3(1.0, 0.82, 0.55) * (0.55 * exp(-sd * 5.5) + 0.07 * exp(-sd * 1.6));
+    vec3 col = mix(u_base, vec3(0.13, 0.03, 0.10), u_crimson * 0.7);      // an incursion stains the sky
+    col += stars(px, 26.0 * u_cell, 1.2, 0.5) + stars(px, 70.0 * u_cell, 2.4, 0.9) + stars(px, 190.0 * u_cell, 4.0, 1.4);
     o = vec4(col, 1.0);
-  }`;
-
-  const DOWN_FS = `#version 300 es
-  precision highp float;
-  in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_src; uniform vec2 u_texel; uniform float u_threshold;
-  void main() {
-    vec3 c = (texture(u_src, v_uv + u_texel * vec2(-1, -1)).rgb + texture(u_src, v_uv + u_texel * vec2(1, -1)).rgb +
-              texture(u_src, v_uv + u_texel * vec2(-1, 1)).rgb + texture(u_src, v_uv + u_texel * vec2(1, 1)).rgb) * 0.25;
-    if (u_threshold > 0.0) {
-      float l = max(c.r, max(c.g, c.b));
-      c *= max(0.0, l - u_threshold) / max(l, 1e-4);
-      c = min(c, vec3(4.0));
-    }
-    o = vec4(c, 1.0);
-  }`;
-
-  const UP_FS = `#version 300 es
-  precision highp float;
-  in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_src; uniform vec2 u_texel;
-  void main() {
-    vec3 c = texture(u_src, v_uv).rgb * 4.0;
-    c += (texture(u_src, v_uv + u_texel * vec2(1, 0)).rgb + texture(u_src, v_uv - u_texel * vec2(1, 0)).rgb +
-          texture(u_src, v_uv + u_texel * vec2(0, 1)).rgb + texture(u_src, v_uv - u_texel * vec2(0, 1)).rgb) * 2.0;
-    c += texture(u_src, v_uv + u_texel).rgb + texture(u_src, v_uv - u_texel).rgb +
-         texture(u_src, v_uv + u_texel * vec2(1, -1)).rgb + texture(u_src, v_uv + u_texel * vec2(-1, 1)).rgb;
-    o = vec4(c / 16.0, 1.0);
   }`;
 
   const FINAL_FS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_scene, u_bloom, u_noise;
-  uniform vec2 u_res; uniform float u_time, u_bloomAmt, u_flash, u_glitch, u_pixel;
+  uniform sampler2D u_scene, u_lut, u_noise;
+  uniform vec2 u_res; uniform float u_time, u_flash, u_glitch;
   uniform vec3 u_flashColor;
   uniform vec4 u_waves[6];     // x, y (css px, y down), radius px, strength
   uniform vec4 u_holes[3];     // x, y, radius px, on
   void main() {
     vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
     vec2 off = vec2(0.0);
-    float ab = 0.0, shadow = 1.0;
+    float shadow = 1.0;
     for (int i = 0; i < 6; i++) {
       vec4 w = u_waves[i];
       if (w.w <= 0.001) continue;
       vec2 d = px - w.xy; float l = length(d) + 1e-3;
       float k = (l - w.z) / (18.0 + w.z * 0.09);
       float bump = exp(-k * k) * w.w;
-      off -= d / l * bump * 22.0 * clamp(-k * 2.0 + 0.4, -1.0, 1.0);
-      ab += bump;
+      off -= d / l * bump * 12.0 * clamp(-k * 2.0 + 0.4, -1.0, 1.0);
     }
     for (int i = 0; i < 3; i++) {
       vec4 h = u_holes[i];
@@ -518,60 +498,59 @@
       float row = floor(px.y / (6.0 + 20.0 * u_glitch));
       float n = texture(u_noise, vec2(row * 0.037, floor(u_time * 18.0) * 0.071)).r;
       off.x += (n - 0.5) * step(0.62, n) * 260.0 * u_glitch;
-      ab += u_glitch * 1.6;
     }
     vec2 uv = v_uv + vec2(off.x, -off.y) / u_res;
-    vec2 ca = (v_uv - 0.5) * (0.0008 + min(0.012, ab * 0.006)) + vec2(u_glitch * 0.012, 0.0);
-    vec3 col;
-    col.r = texture(u_scene, uv + ca).r;
-    col.g = texture(u_scene, uv).g;
-    col.b = texture(u_scene, uv - ca).b;
-    col += texture(u_bloom, uv).rgb * u_bloomAmt;
+    vec3 col = texture(u_scene, uv).rgb;
+    if (u_glitch > 0.001) col = vec3(texture(u_scene, uv + vec2(0.02 * u_glitch, 0.0)).r, col.g, texture(u_scene, uv - vec2(0.02 * u_glitch, 0.0)).b);
     col *= shadow;
     col += u_flashColor * u_flash;
-    // soft highlight roll-off
-    float peak = max(col.r, max(col.g, col.b));
-    if (peak > 0.78) {
-      float rolled = 0.78 + 0.22 * (1.0 - exp(-(peak - 0.78) * 1.6));
-      col = mix(col * (rolled / peak), vec3(rolled), smoothstep(1.3, 4.5, peak) * 0.75);
-    }
-    vec2 v = v_uv - 0.5;
-    col *= 1.0 - 0.5 * pow(dot(v, v) * 1.9, 1.6);
-    float grain = texture(u_noise, px / 256.0 + fract(u_time * 7.3)).g - 0.5;
-    col += grain * 0.022;
     if (u_glitch > 0.001) {
       float s = texture(u_noise, px / 97.0 + fract(u_time * 31.0)).b;
       col = mix(col, vec3(s), u_glitch * 0.4);
       col *= 1.0 - u_glitch * 0.35 * step(0.5, fract(px.y / 4.0));
     }
-    if (u_pixel > 0.5) {        // chunky low-colour look for the tracker screen
-      ivec2 c = ivec2(gl_FragCoord.xy);
-      int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-      float d = (float(bayer[(c.y & 3) * 4 + (c.x & 3)]) / 16.0 - 0.47);
-      col = floor(max(col, 0.0) * 1.08 * 9.0 + d + 0.5) / 9.0;
-    }
+    // snap to the palette, with a light dither where two colors meet
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    col = clamp(col + (float(bayer[(c.y & 3) * 4 + (c.x & 3)]) / 15.0 - 0.5) * 0.085 * smoothstep(0.16, 0.45, max(col.r, max(col.g, col.b))), 0.0, 1.0);
+    ivec3 q = ivec3(col * 31.0 + 0.5);
+    col = texelFetch(u_lut, ivec2(q.r + q.b * 32, q.g), 0).rgb;
     o = vec4(col, 1.0);
   }`;
 
   /* ------------------------------------------------------------------ renderer */
 
   function create(canvas, overlay, options = {}) {
-    const pixel = options.pixel || 0;
+    const pixel = options.pixel || 2;       // CSS pixels per screen pixel
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: !!options.preserve, powerPreference: 'high-performance' });
     if (!gl) return null;
-    const ctx = overlay.getContext('2d');
+    const ctx = overlay.getContext('2d', { willReadFrequently: true });
     const H = createContext(gl);
-    const floatOK = !!gl.getExtension('EXT_color_buffer_float') && !pixel;
 
     const P = {
       gen: H.program(FULL_VS, GEN_FS), bg: H.program(FULL_VS, BG_FS),
       planet: H.program(PLANET_VS, PLANET_FS), halo: H.program(HALO_VS, HALO_FS),
       grain: H.program(GRAIN_VS, GRAIN_FS), sprite: H.program(SPRITE_VS, SPRITE_FS),
-      line: H.program(LINE_VS, LINE_FS), down: H.program(FULL_VS, DOWN_FS),
-      up: H.program(FULL_VS, UP_FS), final: H.program(FULL_VS, FINAL_FS)
+      line: H.program(LINE_VS, LINE_FS), final: H.program(FULL_VS, FINAL_FS)
     };
 
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
+
+    const texture = (unpack, filter) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t); unpack();
+      if (filter) gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter ? gl.LINEAR : gl.NEAREST);
+      return t;
+    };
+    const coastTex = texture(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, Lab.maps.earthMask(1024)), true);
+    const lutTex = texture(() => {          // blue slices laid side by side
+      snap(0, 0, 0);
+      const flat = new Uint8Array(cube.length);
+      for (let b = 0; b < LUT; b++) for (let g = 0; g < LUT; g++) flat.set(cube.subarray((b * LUT + g) * LUT * 4, (b * LUT + g + 1) * LUT * 4), (g * LUT + b) * LUT * 4);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LUT * LUT, LUT, 0, gl.RGBA, gl.UNSIGNED_BYTE, flat);
+    }, false);
 
     const emptyVAO = gl.createVertexArray();
     const grains = H.stream([4, 4, 1], true);
@@ -610,6 +589,7 @@
       gl.disable(gl.BLEND);
       gl.useProgram(P.gen.p);
       gl.uniform1i(P.gen.u.u_type, typeId);
+      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, coastTex); gl.uniform1i(P.gen.u.u_coast, 6); gl.activeTexture(gl.TEXTURE7);
       gl.bindVertexArray(emptyVAO);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -633,24 +613,18 @@
     const tilts = {};
     for (const k of BODY_ORDER) tilts[k] = tiltMatrix(BODIES[k]);
 
-    let W = 0, Hh = 0, scale = 1, sceneT = null, chain = [];
+    let W = 0, Hh = 0, scale = 1, sceneT = null;
     const waveU = new Float32Array(24), holeU = new Float32Array(12);
     const lightU = new Float32Array(16), lightC = new Float32Array(12), scarU = new Float32Array(32);
 
     function resize(cssW, cssH) {
       W = cssW; Hh = cssH;
-      scale = pixel ? 1 / pixel : Math.min(options.dprCap || 1.75, root.devicePixelRatio || 1);
+      scale = 1 / pixel;
       const pw = Math.max(2, Math.round(cssW * scale)), ph = Math.max(2, Math.round(cssH * scale));
       canvas.width = pw; canvas.height = ph;
       overlay.width = pw; overlay.height = ph;
-      for (const t of [sceneT, ...chain]) if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
-      sceneT = H.target(pw, ph, floatOK);
-      chain = [];
-      let w = pw, h = ph;
-      for (let i = 0; i < (pixel ? 2 : 5); i++) {
-        w = Math.max(2, w >> 1); h = Math.max(2, h >> 1);
-        chain.push(H.target(w, h, floatOK));
-      }
+      if (sceneT) { gl.deleteTexture(sceneT.tex); gl.deleteFramebuffer(sceneT.fb); }
+      sceneT = H.target(pw, ph, false);
     }
 
     function setCamera(prog, view, w = W, h = Hh) {
@@ -765,15 +739,12 @@
       gl.disable(gl.BLEND);
       gl.useProgram(P.bg.p);
       bind(0, noiseTex); gl.uniform1i(P.bg.u.u_noise, 0);
-      bind(1, smoothTex); gl.uniform1i(P.bg.u.u_smooth, 1);
       gl.uniform2f(P.bg.u.u_res, W, Hh);
       gl.uniform2f(P.bg.u.u_cam, cam.x, cam.y);
       gl.uniform1f(P.bg.u.u_time, view.time);
       gl.uniform1f(P.bg.u.u_crimson, view.crimson || 0);
-      gl.uniform1f(P.bg.u.u_zoom, zoom);
       gl.uniform3fv(P.bg.u.u_base, options.sky || [0.008, 0.012, 0.028]);
-      gl.uniform1f(P.bg.u.u_neb, options.nebula === undefined ? 1 : options.nebula);
-      gl.uniform1f(P.bg.u.u_cell, pixel ? pixel * 0.55 : 1);
+      gl.uniform1f(P.bg.u.u_cell, pixel * 0.55);
       gl.bindVertexArray(emptyVAO);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.BLEND);
@@ -795,7 +766,7 @@
       }
 
       // Saturn and Uranus rings
-      for (const g of view.fx.rings) sprite(g.x, g.y, 0, 0, Math.max(g.size, 0.9 / zoom), 4, g.r, g.g, g.b, g.a);
+      for (const g of view.fx.rings) sprite(g.x, g.y, 0, 0, Math.max(g.size * 1.6, 2 / zoom), 4, g.r, g.g, g.b, Math.min(1, g.a * 2));
       flushSprites(view, false);
 
       // atmospheres and heat glow, behind the worlds
@@ -874,57 +845,21 @@
         gl.drawElements(gl.TRIANGLES, m.indices, gl.UNSIGNED_SHORT, 0);
       }
 
-      // glowing things
-      if (opts.glow) {
-        for (let i = 0; i < s.n; i++) {
-          if (!s.alive[i]) continue;
-          const T = s.temp[i];
-          const loose = !used[i] && !fluidIn[i];
-          if (s.boiled[i] && loose) {
-            const ice = s.mat[i] === 3;
-            const k = Math.min(0.14, T / 40000);
-            sprite(s.px[i], s.py[i], 0, 0, s.rad[i] * 5.5, 0, ice ? 0.35 : 1.0, ice ? 0.75 : 0.35, ice ? 1.0 : 0.22, ice ? 0.1 + k * 0.4 : k);
-            continue;
-          }
-          if (T < 1300) continue;
-          const k = Math.min(1, (T - 1300) / 7000) * (loose ? 0.15 : 0.018);
-          sprite(s.px[i], s.py[i], 0, 0, s.rad[i] * (loose ? 3.6 : 2.6), 0, 1.0, T > 7000 ? 0.55 : 0.3, T > 11000 ? 0.28 : 0.06, k);
-        }
+      for (const q of view.fx.bursts) {
+        const age = q.age / q.life;
+        if (age <= 0 || age >= 1) continue;
+        const grow = 1 - Math.pow(1 - Math.min(1, age * 3.2), 3);
+        sprite(q.x, q.y, 0, 0, Math.min(q.reach * 0.5, 130 / zoom) * (0.35 + 0.65 * grow), 7 + q.seed % 8, 1, 1, 1, age);
       }
+      flushSprites(view, false);
       view.fx.emit(sprite, view);
-      flushSprites(view, true);
+      flushSprites(view, false);
       view.fx.emitSolid(sprite, view);      // black holes sit on top
       flushSprites(view, false);
 
-      /* ---- bloom and composite ---- */
+      /* ---- composite ---- */
       gl.disable(gl.BLEND);
       gl.bindVertexArray(emptyVAO);
-      gl.useProgram(P.down.p);
-      gl.uniform1i(P.down.u.u_src, 0);
-      let src = sceneT;
-      chain.forEach((t, i) => {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
-        gl.viewport(0, 0, t.w, t.h);
-        gl.uniform2f(P.down.u.u_texel, 0.5 / t.w, 0.5 / t.h);
-        gl.uniform1f(P.down.u.u_threshold, i === 0 ? (floatOK ? 1.0 : 0.74) : 0);
-        bind(0, src.tex);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        src = t;
-      });
-      gl.useProgram(P.up.p);
-      gl.uniform1i(P.up.u.u_src, 0);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      for (let i = chain.length - 1; i > 0; i--) {
-        const from = chain[i], to = chain[i - 1];
-        gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
-        gl.viewport(0, 0, to.w, to.h);
-        gl.uniform2f(P.up.u.u_texel, 1 / from.w, 1 / from.h);
-        bind(0, from.tex);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-      gl.disable(gl.BLEND);
-
       waveU.fill(0); holeU.fill(0);
       view.fx.waves.slice(-6).forEach((w, i) => {
         const [x, y] = toScreen(w.x, w.y);
@@ -939,15 +874,13 @@
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(P.final.p);
       const u = P.final.u;
-      bind(0, sceneT.tex); bind(1, chain[0].tex); bind(2, noiseTex);
-      gl.uniform1i(u.u_scene, 0); gl.uniform1i(u.u_bloom, 1); gl.uniform1i(u.u_noise, 2);
+      bind(0, sceneT.tex); bind(1, lutTex); bind(2, noiseTex);
+      gl.uniform1i(u.u_scene, 0); gl.uniform1i(u.u_lut, 1); gl.uniform1i(u.u_noise, 2);
       gl.uniform2f(u.u_res, W, Hh);
       gl.uniform1f(u.u_time, view.time % 97);
-      gl.uniform1f(u.u_bloomAmt, pixel ? 0.4 : 0.42);
-      gl.uniform1f(u.u_flash, view.flash || 0);
+      gl.uniform1f(u.u_flash, view.flash > 0.12 ? 0.35 : 0);
       gl.uniform3fv(u.u_flashColor, view.flashColor || [1, 0.94, 0.86]);
       gl.uniform1f(u.u_glitch, view.glitch || 0);
-      gl.uniform1f(u.u_pixel, pixel);
       gl.uniform4fv(u.u_waves, waveU);
       gl.uniform4fv(u.u_holes, holeU);
       gl.bindVertexArray(emptyVAO);
@@ -965,8 +898,8 @@
       gl.useProgram(P.line.p);
       setCamera(P.line, view);
       const hot = view.crimson || 0;
-      gl.uniform4f(P.line.u.u_color, 0.25 + 0.7 * hot, 0.6 - 0.35 * hot, 1.0 - 0.6 * hot, 0.11);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.uniform4f(P.line.u.u_color, 0.075 + 0.34 * hot, 0.11 - 0.05 * hot, 0.322 - 0.22 * hot, 1);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.bindVertexArray(lines.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, lines.buf);
       gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
@@ -1035,5 +968,5 @@
     };
   }
 
-  Lab.render = { create, LIGHT };
+  Lab.render = { create, PALETTE, snap };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -7,7 +7,7 @@ An unofficial fan project, not affiliated with Marvel or Sony.
 ## Play
 
 - **Computer:** `index.html`
-- **Phone:** `mobile.html`, a pocket "World Watch" tracker with touch controls
+- **Phone:** `mobile.html`, a pocket "World Watch" tracker with touch controls and a pixel screen
 
 There is nothing to install or build. Open `index.html` in a current browser with WebGL 2, or put the folder on any static host such as GitHub Pages.
 
@@ -25,9 +25,10 @@ python3 -m http.server
 - Fire a kinetic impactor, an antimatter charge or a rogue mini black hole at a planet.
 - Watch the momentum panel: energy changes form, total momentum doesn't.
 - Slide gravity to zero in the middle of a crash.
+- Open **Data** on the phone, or **Physics** on the desktop, for live momentum and energy.
 - Shift+drag on the desktop page to sling a new world in.
 
-Keys on desktop: `Space` play/pause, `R` reset, `A` aim, `F` freeze, `1`–`0` scenarios, `P` cannons, `D` sabotage, `B` core bomb, `C` fit, `H` hide controls, `M` sound.
+Keys on desktop: `Space` play/pause, `R` reset, `A` aim, `F` freeze, `.` single step, `1`–`0` scenarios, `P` cannons, `D` sabotage, `B` core bomb, `C` fit, `H` open or close the drawer, `Esc` close, `M` sound.
 
 ## How real is it?
 
@@ -40,5 +41,19 @@ Masses, radii, layers, binding energies and atmosphere loss come from published 
 | `index.html`, `mobile.html` | the two interfaces |
 | `shared/data.js` | planets, materials, scenarios |
 | `shared/sim.js` | physics |
-| `shared/render.js` | WebGL graphics |
-| `shared/app.js` | camera, effects, weapons, sound, input |
+| `shared/ink.js` | desktop graphics: inked comic |
+| `shared/render.js` | phone graphics: fixed-palette pixel art |
+| `shared/gl.js`, `shared/maps.js` | WebGL helpers, real coastlines |
+| `shared/app.js` | camera, effects, weapons, input |
+| `shared/audio.js`, `shared/sounds.js` | sound playback, and the clips packed into one file |
+| `sounds/`, `tools/pack-sounds.py` | the original clips, and the script that packs them |
+| `fonts/` | Shantell Sans and Dela Gothic One |
+| `docs/DESIGN.md` | style rules for both pages |
+
+After changing a clip in `sounds/`, run `python3 tools/pack-sounds.py`.
+
+## Credits
+
+- Sound effects were generated with OpenAI's audio tools. There is no music.
+- Coastlines: Natural Earth, public domain.
+- Fonts: Shantell Sans and Dela Gothic One, both under the SIL Open Font License (texts in `fonts/`).

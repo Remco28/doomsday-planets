@@ -192,7 +192,7 @@
       }
       lines.push(`${chicx < 10 ? chicx.toFixed(1) : Lab.data.formatNum(chicx)}× the dinosaur-killer impact`);
       lines.push(effect);
-      return { title: `${formatSci(E)} J · ${ratio >= 0.1 ? ratio.toFixed(1) : formatSci(ratio, 0)}× ${b ? b.def.name : 'Earth'} binding`, lines };
+      return { title: `${formatSci(E)} J · ${ratio >= 0.1 ? ratio.toFixed(1) : ratio >= 0.001 ? ratio.toPrecision(1) : formatSci(ratio, 0)}× ${b ? b.def.name : 'Earth'} binding`, lines };
     }
 
     function bodyAt(wx, wy) {
@@ -354,8 +354,9 @@
       }
       if (!isFinite(minX)) return;
       const inset = options.insets ? options.insets() : { left: 0, right: 0, top: 0, bottom: 0 };
-      const availW = Math.max(240, renderer.width - inset.left - inset.right);
-      const availH = Math.max(240, renderer.height - inset.top - inset.bottom);
+      const least = options.touch ? 90 : 240;
+      const availW = Math.max(least, renderer.width - inset.left - inset.right);
+      const availH = Math.max(least, renderer.height - inset.top - inset.bottom);
       const z = Math.max(1.5, Math.min(110, Math.min(availW / (maxX - minX), availH / (maxY - minY))));
       const x = (minX + maxX) / 2 - (inset.left - inset.right) / 2 / z;
       const y = (minY + maxY) / 2 - (inset.top - inset.bottom) / 2 / z;
@@ -808,8 +809,8 @@
 
       for (const b of live) {
         const p = toScreen(b.cx, b.cy), rPx = b.R * cam.zoom;
-        if (ink && b.intact < 0.55) continue;            // no labels on wreckage
-        if (showArrows() && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
+        if (b.intact < 0.55) continue;            // no labels on wreckage
+        if (showArrows() && !(options.touch && sim.impacted) && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
           const t = arrowTip(b);
           const setup = !state.running;
           const h = setup ? 12 : 8, x0 = p.x + Math.cos(t.ang) * Math.min(rPx, t.start - 10), y0 = p.y + Math.sin(t.ang) * Math.min(rPx, t.start - 10);

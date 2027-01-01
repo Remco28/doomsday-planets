@@ -40,7 +40,13 @@ Planets add at most three flat inks of their own.
 
 ## Phone: the tracker handset
 
-A different style on purpose. It keeps the blue handset, side buttons, pixel screen and orange alerts, refined rather than redrawn: larger text, clearer pixel planets, more character. No Marvel or Sony names, logos or assets.
+A different style on purpose: a molded blue gadget with a pixel screen, orange alerts, red and amber side buttons, and green rocker switches. No Marvel or Sony names, logos or assets. Worlds are called A, B and C here.
+
+- **Plastic:** flat color with hard light and dark edges. No soft shadows or glossy gradients.
+- **Screen:** one game pixel is 2 CSS pixels. Every pixel snaps to the palette in `shared/render.js`, lit in flat steps, with a light dither. No glow.
+- **Text:** the hand-made pixel font, snapped to whole screen pixels. Capitals are never shorter than 9px. Buttons are at least 40px.
+- **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is a surviving world.
+- **Loss of a world:** static, a jolt, then the view pulls back. Reduced-motion settings skip the jolt and the flash.
 
 ## Sound (both pages)
 

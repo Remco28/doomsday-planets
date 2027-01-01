@@ -461,9 +461,25 @@
       emit('restored');
     }
 
+    // still a world to look at. The middle of a wreck hops from one scrap to another, so never aim at that
+    const stands = b => !b.absorbed && !b.sinkingInto && !b.destroyed && b.intact > 0.3;
+    // nothing left but rubble: hold the middle of all of it, and pull back as it spreads
+    function fitRubble() {
+      const s = sim.s;
+      let M = 0, x = 0, y = 0, far = 0;
+      for (let i = 0; i < s.n; i++) if (s.alive[i]) { M += s.mass[i]; x += s.mass[i] * s.px[i]; y += s.mass[i] * s.py[i]; }
+      if (!M) return;
+      x /= M; y /= M;
+      for (let i = 0; i < s.n; i++) if (s.alive[i]) far += s.mass[i] * ((s.px[i] - x) ** 2 + (s.py[i] - y) ** 2);
+      const wide = Math.max(3 * sim.scale, Math.min(12 * Math.max(1, sim.scale), 1.5 * Math.sqrt(far / M)));
+      cam.tz = Math.max(1.5, Math.min(110, Math.min(renderer.width, renderer.height) / (2 * wide)));
+      return { x, y };
+    }
+
     function fit(instant) {
       if (!sim.bodies.length) return;
-      const live = sim.bodies.filter(b => !b.absorbed && !b.sinkingInto);
+      const live = sim.bodies.filter(stands);
+      if (!live.length) return fitRubble();
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, M = 0;
       for (const b of live) { cx += b.cx * b.M; cy += b.cy * b.M; M += b.M; }
       cx /= M || 1; cy /= M || 1;
@@ -794,6 +810,14 @@
 
     /* ----- camera and loop ----- */
     function updateCamera(dtReal) {
+      const was = { x: cam.x, y: cam.y, zoom: cam.zoom };
+      moveCamera(dtReal);
+      // never so fast that a world seems to leap across the screen
+      const most = Math.min(renderer.width, renderer.height) / cam.zoom * 1.1 * dtReal, d = Math.hypot(cam.x - was.x, cam.y - was.y), z = Math.pow(1.9, dtReal);
+      if (d > most) { cam.x = was.x + (cam.x - was.x) * most / d; cam.y = was.y + (cam.y - was.y) * most / d; }
+      cam.zoom = Math.max(was.zoom / z, Math.min(was.zoom * z, cam.zoom));
+    }
+    function moveCamera(dtReal) {
       const k = 1 - Math.pow(0.001, dtReal);
       if (cam.auto && state.cine <= 0) {
         const target = fit(false);
@@ -1166,7 +1190,7 @@
     const app = {
       sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
-      defaults, settings, restore, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
+      defaults, settings, restore, stands, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },
       reset() { build(false); },
       step() { setRunning(false); sim.step(0.012); updateRings(0.012); handleEvents(); emit('ui'); },

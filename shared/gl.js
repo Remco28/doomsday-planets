@@ -391,35 +391,48 @@
     let lastFluidTime = -1;
 
     function buildFluids(sim) {
-      const s = sim.s, groups = [];
+      const s = sim.s, groups = [], dt = sim.time === 0 ? 0 : Math.max(0, Math.min(0.1, sim.time - lastFluidTime));
+      const volume = b => b.R ** 3 * Math.min(1, b.M / b.startM);       // less of it once something has eaten some
       fluidIn.fill(0);
-      for (const b of sim.bodies.filter(isFluid).sort((a, c) => c.M - a.M)) {
-        // overlapping deeply and no longer rushing past each other means the two are fusing
-        let host = null, target = 0;
-        for (const g of groups) {
-          const a = g.lead, reach = a.R + b.R;
-          const d = Math.hypot(b.cx - a.cx, b.cy - a.cy) / reach;
-          const slow = Math.hypot(b.vx - a.vx, b.vy - a.vy) < 0.75 * Math.sqrt(2 * (a.M + b.M) / reach);
-          const m = d < 0.75 && slow ? 1 : 0;
-          if (!host || m > target) { if (m > 0 || d < 0.75) { target = m; host = g; } }
+      for (const b of sim.bodies.filter(isFluid).sort((a, c) => c.startM - a.startM || a.id - c.id)) {
+        // Overlapping deeply and no longer rushing past each other means the two are fusing. Once that
+        // has begun it carries on unless they truly come apart, or a tug from outside would make them flicker.
+        let f = fused.get(b);
+        if (!f || sim.time === 0) fused.set(b, f = { k: 0, to: null });
+        const apart = a => Math.hypot(b.cx - a.cx, b.cy - a.cy) / (a.R + b.R);
+        if (!f.to) for (const g of groups) for (const a of g.members) {
+          const reach = a.R + b.R, slow = Math.hypot(b.vx - a.vx, b.vy - a.vy) < 0.75 * Math.sqrt(2 * (a.M + b.M) / reach);
+          if (apart(a) < 0.75 && slow && (!f.to || apart(a) < apart(f.to))) f.to = a;
         }
-        let merge = sim.time === 0 ? 0 : fused.get(b) || 0;
-        if (!host) host = groups.find(g => Math.hypot(b.cx - g.lead.cx, b.cy - g.lead.cy) < (g.lead.R + b.R) * 1.15) || null;
-        if (sim.time !== lastFluidTime) merge = Math.max(0, Math.min(1, merge + (target ? 0.018 : -0.03)));
-        if (!host) merge = 0;
-        fused.set(b, merge);
-        if (host && merge >= 1) host.members.push(b);
-        else {
-          groups.push({ lead: b, members: [b], fade: 1 - merge });
-          if (host && merge > 0) host.growing = (host.growing || 0) + merge * Math.pow(b.R / host.lead.R, 3);
-        }
+        const host = f.to && groups.find(g => g.members.includes(f.to));
+        const joined = host && (apart(f.to) < 1.05 || b.intact < 0.5 || f.to.intact < 0.5);      // the middle of a wreck says nothing
+        f.k = Math.max(0, Math.min(1, f.k + (joined ? 0.7 : -0.7) * dt));
+        if (f.k === 0 && !joined) f.to = null;
+        if (host && f.k >= 1) host.members.push(b);
+        else groups.push({ lead: b, members: [b], joining: [], fade: 1 - f.k });
+        if (host && f.k > 0 && f.k < 1) host.joining.push([b, f.k]);
       }
       for (const g of groups) {
-        const lead = g.lead;
-        let cx = 0, cy = 0, w = 0, vol = 0;
-        for (const b of g.members) { cx += b.cx * b.M; cy += b.cy * b.M; w += b.M; vol += b.R ** 3; }
-        g.cx = cx / w; g.cy = cy / w;
-        g.R = Math.cbrt(vol + (g.growing || 0) * lead.R ** 3);
+        const lead = g.lead, parts = g.members.map(b => [b, 1]).concat(g.joining);
+        g.R = Math.cbrt(parts.reduce((v, [b, k]) => v + k * volume(b), 0));
+        let st = fluidState.get(lead);
+        const fresh = !st || sim.time === 0;
+        if (fresh) fluidState.set(lead, st = { x: lead.cx, y: lead.cy, vx: lead.vx, vy: lead.vy, whole: 1, standing: true });
+        // glide with the matter itself: nearby gas counts most, so the ball never hops
+        g.cx = st.x + st.vx * dt; g.cy = st.y + st.vy * dt;
+        for (let pass = 0; pass < (fresh ? 0 : 3); pass++) {
+          let w = 0, x = 0, y = 0, vx = 0, vy = 0;
+          for (const [b, k] of parts) for (let i = b.start; i < b.end; i++) {
+            if (!s.alive[i]) continue;
+            const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy, near = 1 - (dx * dx + dy * dy) / (2.2 * g.R * g.R);
+            if (near <= 0) continue;
+            const m = s.mass[i] * k * near;
+            w += m; x += m * dx; y += m * dy; vx += m * s.vx[i]; vy += m * s.vy[i];
+          }
+          if (!w) break;
+          g.cx += x / w; g.cy += y / w; st.vx = vx / w; st.vy = vy / w;
+        }
+        st.x = g.cx; st.y = g.cy;
         const far = new Float32Array(SECT), next = new Float32Array(SECT), heat = new Float32Array(SECT), count = new Float32Array(SECT);
         let total = 0, n = 0;
         for (const b of g.members) for (let i = b.start; i < b.end; i++) {
@@ -449,18 +462,18 @@
         }
         // The particles sit in a rough hexagon, which is not the planet's shape. Describe the outline
         // as a sum of smooth waves and keep only what stands clear of that: real stretching and dents.
-        let st = fluidState.get(lead);
-        if (!st || sim.time === 0) {
-          const avg = prof.reduce((a, c) => a + c, 0) / SECT;
-          st = { rest: avg, prof: new Float32Array(SECT).fill(1) };
-          fluidState.set(lead, st);
-        }
+        if (fresh) { st.rest = prof.reduce((a, c) => a + c, 0) / SECT; st.prof = new Float32Array(SECT).fill(1); }
+        // a giant that has been torn to shreds fades into loose gas instead of staying a full-sized ball
+        const held = n / g.members.reduce((a, b) => a + b.end - b.start, 0);
+        st.standing = held > (st.standing ? 0.36 : 0.5);
+        st.whole = Math.max(0, Math.min(1, st.whole + (st.standing ? 1.2 : -1.2) * dt));
+        g.fade *= st.whole;
         for (let k = 0; k < SECT; k++) {
           const want = Math.max(0.6, Math.min(1.35, smoothOutline(prof, st.rest, k)));
           st.prof[k] += (want - st.prof[k]) * (sim.time === 0 ? 1 : 0.25);
         }
         g.prof = st.prof; g.temp = temp; g.mean = mean;
-        for (const b of g.members) for (let i = b.start; i < b.end; i++) {
+        if (st.whole >= 1) for (const b of g.members) for (let i = b.start; i < b.end; i++) {
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
           const k = sector(dx, dy);
           // a particle still touching the edge is part of the planet; only one that has left it is debris

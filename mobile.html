@@ -433,19 +433,13 @@
   });
 
   // a world is gone: static, and pull right back out to space
-  let zoomBack = null;
   app.on('lost', ({ body, how }) => {
     const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
     alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true, 'broken', true);
-    if (!reduceMotion) {
-      state.glitch = 1;
-    }
+    // light static while other worlds are still there to watch, heavy when the last one goes
+    if (!reduceMotion) state.glitch = sim.bodies.some(b => app.stands(b)) ? 0.5 : 1;
     app.audio.play('phone-static', { fixed: true, gain: 0.7 });
     if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([60, 40, 90]);
-    app.follow('free');
-    cam.tz = Math.max(2, cam.tz * 0.45);
-    clearTimeout(zoomBack);
-    zoomBack = setTimeout(() => app.fitView(), 2600);
   });
 
   /* ---------- sheets ---------- */

@@ -951,7 +951,7 @@
       // worlds, biggest first so small ones sit on top
       used.fill(0);
       const order = sim.bodies.filter(b => !isFluid(b)).map(b => ({ b, R: b.R }))
-        .concat(fluids.map(g => ({ g, b: g.lead, R: g.R }))).sort((a, c) => c.R - a.R);
+        .concat(fluids.map(g => ({ g, b: g.lead, R: g.R }))).sort((a, c) => c.b.R - a.b.R);
       for (const { b, g, R } of order) {
         // a giant being swallowed shrinks into the other one as its gas joins it
         const size = g ? Math.cbrt(g.fade) : 1;

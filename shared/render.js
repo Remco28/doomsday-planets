@@ -500,11 +500,11 @@
     if (u_glitch > 0.001) {
       float row = floor(px.y / (6.0 + 20.0 * u_glitch));
       float n = texture(u_noise, vec2(row * 0.037, floor(u_time * 18.0) * 0.071)).r;
-      off.x += (n - 0.5) * step(0.62, n) * 260.0 * u_glitch;
+      off.x += (n - 0.5) * step(0.62, n) * 44.0 * u_glitch;      // a small slip: big ones cut planets in half and seem to move them
     }
     vec2 uv = v_uv + vec2(off.x, -off.y) / u_res;
     vec3 col = texture(u_scene, uv).rgb;
-    if (u_glitch > 0.001) col = vec3(texture(u_scene, uv + vec2(0.02 * u_glitch, 0.0)).r, col.g, texture(u_scene, uv - vec2(0.02 * u_glitch, 0.0)).b);
+    if (u_glitch > 0.001) col = vec3(texture(u_scene, uv + vec2(0.012 * u_glitch, 0.0)).r, col.g, texture(u_scene, uv - vec2(0.012 * u_glitch, 0.0)).b);
     col *= shadow;
     col += u_flashColor * u_flash;
     if (u_glitch > 0.001) {
@@ -768,10 +768,15 @@
       }
       for (const b of sim.bodies) {
         if (b.def.kind !== 'rocky' || b.destroyed || b.absorbed || b.intact < 0.2) continue;
+        // a round glow only suits a round world: fade it as the rim is torn, squashed or stretched
+        let rim = 0;
+        for (let i = b.outerStart; i < b.end; i++) if (s.alive[i] && Math.abs(Math.hypot(s.px[i] - b.cx, s.py[i] - b.cy) / b.R - 1) < 0.14) rim++;
+        const round = Math.max(0, Math.min(1, (rim / (b.end - b.outerStart) - 0.55) / 0.35));
+        if (!round) continue;
         const a = b.def.atmosphere;
-        if (a && b.atm > 0.02) halo(view, b.cx, b.cy, b.R, a.thickness, hexRgb(a.color), a.density * b.atm * (1 - scorch(b, sim.time)) * b.intact * b.intact * 1.15);
+        if (a && b.atm > 0.02) halo(view, b.cx, b.cy, b.R, a.thickness, hexRgb(a.color), a.density * b.atm * (1 - scorch(b, sim.time)) * b.intact * b.intact * 1.15 * round);
         const hot = Math.max(0, Math.min(1, (b.avgTemp - 700) / 3500));
-        if (hot > 0.01) halo(view, b.cx, b.cy, b.R, 0.28, [1.5, 0.45, 0.1], hot * b.intact * 0.75);
+        if (hot > 0.01) halo(view, b.cx, b.cy, b.R, 0.28, [1.5, 0.45, 0.1], hot * b.intact * 0.75 * round);
       }
 
       // interiors and loose debris
@@ -816,7 +821,7 @@
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       used.fill(0);
       const order = sim.bodies.filter(b => !isFluid(b)).map(b => ({ b, R: b.R }))
-        .concat(fluids.map(g => ({ g, b: g.lead, R: g.R }))).sort((a, c) => c.R - a.R);
+        .concat(fluids.map(g => ({ g, b: g.lead, R: g.R }))).sort((a, c) => c.b.R - a.b.R);
       for (const item of order) {
         const b = item.b;
         const m = item.g ? fluidMesh(item.g) : buildMesh(s, b);

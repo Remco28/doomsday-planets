@@ -270,6 +270,7 @@
     /* Giants are fluid, so they never crack. Each one is a smooth textured ball whose outline
      * follows its particles, and two that sink into each other become a single bigger ball. */
     const SECT = 48, RINGS = 9;
+    const sector = (dx, dy) => Math.max(0, Math.min(SECT - 1, Math.floor((Math.atan2(dy, dx) / 6.2831853 + 0.5) * SECT)));
     const WAVES = Array.from({ length: 9 }, (_, m) => Array.from({ length: SECT }, (_, k) => [Math.cos(m * k * 2 * Math.PI / SECT), Math.sin(m * k * 2 * Math.PI / SECT)]));
     let waves = null, wavesOf = null;
     function smoothOutline(prof, rest, k) {
@@ -325,7 +326,7 @@
           if (!s.alive[i]) continue;
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy, d = Math.hypot(dx, dy);
           if (d > g.R * 1.45) continue;
-          const k = Math.min(SECT - 1, Math.floor((Math.atan2(dy, dx) / 6.2831853 + 0.5) * SECT));
+          const k = sector(dx, dy);
           const reach = d + s.rad[i] * 0.7;
           if (reach > far[k]) { next[k] = far[k]; far[k] = reach; } else if (reach > next[k]) next[k] = reach;
           if (d > g.R * 0.55) { heat[k] += s.temp[i]; count[k]++; }
@@ -361,8 +362,9 @@
         g.prof = st.prof; g.temp = temp; g.mean = mean;
         for (const b of g.members) for (let i = b.start; i < b.end; i++) {
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
-          const k = Math.min(SECT - 1, Math.floor((Math.atan2(dy, dx) / 6.2831853 + 0.5) * SECT));
-          if (Math.hypot(dx, dy) < g.prof[k] * g.R * 1.04) fluidIn[i] = 1;
+          const k = sector(dx, dy);
+          // a particle still touching the edge is part of the planet; only one that has left it is debris
+          if (Math.hypot(dx, dy) < g.prof[k] * g.R * 1.04 + s.rad[i]) fluidIn[i] = 1;
         }
       }
       lastFluidTime = sim.time;

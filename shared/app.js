@@ -114,7 +114,7 @@
     const reduceMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const opts = {
       grid: true, roche: true, vectors: true, trails: true, labels: true, glow: true,
-      slowmo: true, cinema: !reduceMotion, shake: !reduceMotion, freeze: false
+      slowmo: true, cinema: !reduceMotion, shake: false, freeze: false
     };
 
     const cfg = {

@@ -32,7 +32,7 @@ Planets add at most three flat inks of their own.
   - No shock rings in empty space: there is nothing for them to travel through.
 - Color plates sit very slightly out of register with the black.
 - Effects are drawn "on twos" (about 12 drawings a second). Physics stays smooth.
-- At contact: a beat of stillness, one reversed frame, then the burst. Reduced-motion settings skip the reversed frame and the shake.
+- At contact: a beat of stillness, one reversed frame, then the burst. Reduced-motion settings skip the reversed frame. Shake is off unless switched on under Rules.
 
 ### Layout
 - The picture fills the page inside a white gutter. One control strip runs below it.
@@ -53,7 +53,7 @@ A different style on purpose: a molded blue gadget with a pixel screen, orange a
 - **Text:** the hand-made pixel font, snapped to whole screen pixels. Capitals are never shorter than 9px. Buttons are at least 40px.
 - **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is a surviving world.
 - **Physics:** the same honest rules as the desktop. Color follows temperature, big hits sear the surface, escaping air is thin, and there are no shock rings in space.
-- **Loss of a world:** static, a jolt, then the view pulls back. Reduced-motion settings skip the jolt and the flash.
+- **Loss of a world:** static, then the view pulls back, with no shaking. Reduced-motion settings skip the flash.
 
 ## Loading (both pages)
 

@@ -52,8 +52,6 @@
   #gl, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
   #overlay { touch-action: none; }
   .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(5,8,22,.13) 0 1px, transparent 1px 4px); z-index: 2; }
-  .screenwrap.jolt > canvas { animation: jolt .55s steps(8, end); }
-  @keyframes jolt { 0% { transform: translate(-9px, 2px) skewX(6deg); } 25% { transform: translate(8px, -3px); } 50% { transform: translate(-5px, 0) skewX(-4deg); } 75% { transform: translate(3px, 2px); } 100% { transform: none; } }
 
   .hud { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; background: #0b1030; border-bottom: 2px solid #24378c; padding: 7px 7px 8px; }
   .hud div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -430,14 +428,13 @@
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
-  // a world is gone: static, a jolt, and pull right back out to space
+  // a world is gone: static, and pull right back out to space
   let zoomBack = null;
   app.on('lost', ({ body, how }) => {
     const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
     alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true, 'broken', true);
     if (!reduceMotion) {
       state.glitch = 1;
-      screen.classList.remove('jolt'); void screen.offsetWidth; screen.classList.add('jolt');
     }
     app.audio.play('phone-static', { fixed: true, gain: 0.7 });
     if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([60, 40, 90]);

@@ -11,17 +11,13 @@
   /* ---------------- visual effects ---------------- */
   function createFx() {
     const fx = {
-      sparks: [], puffs: [], waves: [], lights: [], shots: [], rings: [], bursts: [], beams: null,
-      reset() { this.sparks = []; this.bursts = []; this.puffs = []; this.waves = []; this.lights = []; this.shots = []; this.rings = []; this.beams = null; },
+      sparks: [], puffs: [], lights: [], shots: [], rings: [], bursts: [], beams: null,
+      reset() { this.sparks = []; this.bursts = []; this.puffs = []; this.lights = []; this.shots = []; this.rings = []; this.beams = null; },
       spark(x, y, vx, vy, temp, life, width = 1) {
         if (this.sparks.length < 900) this.sparks.push({ x, y, vx, vy, temp, life: 1, decay: 1 / life, width });
       },
       puff(x, y, vx, vy, r, color, alpha, life, grow = 1.6, air = false) {
         if (this.puffs.length < 220) this.puffs.push({ x, y, vx, vy, r, color, alpha, life: 1, decay: 1 / life, grow, air });
-      },
-      wave(x, y, vr, alpha, color, warp = 1, r = 0.15) {
-        this.waves.push({ x, y, r, vr, alpha, color, warp });
-        if (this.waves.length > 16) this.waves.shift();
       },
       // the jagged blast shape (only the ink renderer draws it). Starts after `delay` seconds.
       burst(b) {
@@ -47,11 +43,6 @@
           p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.r * p.grow * dt * 0.6; p.life -= p.decay * dt;
           if (p.life <= 0) this.puffs.splice(i, 1);
         }
-        for (let i = this.waves.length - 1; i >= 0; i--) {
-          const w = this.waves[i];
-          w.r += w.vr * dt; w.alpha -= 0.55 * Math.max(dt, dtReal * 0.15);
-          if (w.alpha <= 0) this.waves.splice(i, 1);
-        }
         for (let i = this.lights.length - 1; i >= 0; i--) {
           const l = this.lights[i];
           l.i -= l.i * l.decay * dt;
@@ -66,15 +57,12 @@
           sprite(p.x, p.y, 0, 0, p.air ? Math.min(0.14, p.r) : p.r, 0, p.color[0], p.color[1], p.color[2], a);
         }
         for (const s of this.sparks) {
-          const hot = s.temp > 6500;
+          const T = s.temp * (0.3 + 0.7 * s.life), hot = T > 9000, warm = T > 5000;      // spray cools from white through yellow to red
           const k = 0.07;
           const len = Math.max(Math.hypot(s.vx, s.vy) * k, 3 * px);
           const d = Math.hypot(s.vx, s.vy) || 1;
           sprite(s.x - s.vx / d * len, s.y - s.vy / d * len, s.vx / d * len, s.vy / d * len, 1.7 * px * s.width, 2,
-            hot ? 2.2 : 2.0, hot ? 1.8 : 0.7, hot ? 1.2 : 0.16, Math.min(1, s.life * 1.5));
-        }
-        for (const w of this.waves) {
-          sprite(w.x, w.y, 0, 0, w.r * 1.16, 1, w.color[0], w.color[1], w.color[2], Math.max(0, w.alpha) * 0.75);
+            hot ? 2.2 : warm ? 1.0 : 0.9, hot ? 1.8 : warm ? 0.72 : 0.25, hot ? 1.2 : 0.16, Math.min(1, s.life * 1.5));
         }
         for (const l of this.lights) sprite(l.x, l.y, 0, 0, l.r * 0.8, 0, l.color[0], l.color[1], l.color[2], Math.min(0.36, l.i * 0.18));
         for (const sh of this.shots) {
@@ -149,7 +137,7 @@
       cine: 0, cineDur: 2.8, cineFocus: null, cineBoost: 0, slowHold: 0, letterbox: 0,
       spawnType: 'earth', slingMode: false,
       weapon: { type: null, power: { impactor: -2, antimatter: 0, blackhole: 1 } },
-      forecast: null, lostSeen: new Set(), steam: 0, lastBoom: 0, lastWave: 0
+      forecast: null, lostSeen: new Set(), steam: 0, lastBoom: 0
     };
 
     /* ----- weapons -----
@@ -256,8 +244,6 @@
       const anti = sh.kind === 'antimatter';
       const color = anti ? [0.85, 0.7, 1.6] : [1.6, 0.75, 0.3];
       fx.light(sh.tx, sh.ty, b.R * (0.4 + k), 0.6 + 2.2 * k, color);
-      fx.wave(sh.tx, sh.ty, b.R * (0.6 + 2.4 * k), 0.35 + 0.6 * k, color, k);
-      if (r.ratio > 0.3) fx.wave(sh.tx, sh.ty, b.R * 2.2, 0.8, [0.7, 0.85, 1.4], 1.2);
       if (k > 0.1) fx.burst({ x: sh.tx, y: sh.ty, ax: -sh.dx, ay: -sh.dy, round: true, cold: anti, reach: b.R * (0.5 + 4.2 * k), hold: 0.35 + 0.5 * k, life: 0.8 + 1.3 * k });
       const n = Math.round(14 + 240 * Math.min(1, k));
       const base = Math.atan2(-sh.dy, -sh.dx);
@@ -443,8 +429,6 @@
           emit('banner', { title: 'ROCHE LIMIT BREACHED', sub: 'Tides now pull harder than self-gravity: the smaller world starts coming apart.', tone: 'warn' });
         } else if (e.type === 'detonate') {
           const b = e.body;
-          fx.wave(e.x, e.y, b.R * 6, 1, [1.6, 0.5, 0.6], 1.4);
-          fx.wave(e.x, e.y, b.R * 3.6, 0.95, [1.2, 1.4, 1.8], 1);
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
           fx.burst({ x: e.x, y: e.y, ax: 1, ay: 0, round: true, reach: reachWorld() * 0.9, hold: 1, life: 2.6, delay: beat(), main: true });
           for (let i = 0; i < 300; i++) {
@@ -484,10 +468,6 @@
         else fx.light(e.x, e.y, 1.3 * spread, power, color, 1.1);
         state.trauma = Math.min(1, state.trauma + Math.min(0.09, e.speed * 0.045));
       }
-      if (e.speed > 0.7 && state.time - state.lastWave > 0.45) {
-        state.lastWave = state.time;
-        fx.wave(e.x, e.y, (2 + e.speed * 1.4) * spread, Math.min(0.7, 0.2 + e.speed * 0.2), gas ? [1, 0.85, 0.65] : [1.3, 0.75, 0.4], 0.6);
-      }
       // follow-up knocks, chosen by what is hitting what
       if (e.speed > 0.7 && state.time - state.lastBoom > 0.28 && Math.random() < 0.5) {
         state.lastBoom = state.time;
@@ -523,7 +503,6 @@
       const { a, b } = info;
       const x = (a.cx * b.R + b.cx * a.R) / (a.R + b.R), y = (a.cy * b.R + b.cy * a.R) / (a.R + b.R);
       const spread = Math.max(1, sim.scale);
-      fx.wave(x, y, 5 * Math.sqrt(spread) + info.vKms * 0.12, 0.95, [1.5, 1.25, 1.0], 1.3);
       fx.light(x, y, 2 * Math.sqrt(spread), 1.5, [1.5, 0.9, 0.48], 1.1);
       if (!fx.bursts.some(q => q.age < 0.6)) {
         // the blast fans out sideways from the line joining the two worlds

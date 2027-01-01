@@ -52,6 +52,7 @@ A different style on purpose: a molded blue gadget with a pixel screen, orange a
 - **Screen:** one game pixel is 2 CSS pixels. Every pixel snaps to the palette in `shared/render.js`, lit in flat steps, with a light dither. No glow.
 - **Text:** the hand-made pixel font, snapped to whole screen pixels. Capitals are never shorter than 9px. Buttons are at least 40px.
 - **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is a surviving world.
+- **Physics:** the same honest rules as the desktop. Color follows temperature, big hits sear the surface, escaping air is thin, and there are no shock rings in space.
 - **Loss of a world:** static, a jolt, then the view pulls back. Reduced-motion settings skip the jolt and the flash.
 
 ## Loading (both pages)

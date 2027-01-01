@@ -614,7 +614,7 @@
       print: H.program(FULL_VS, PRINT_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch } = Lab.gl.createGeometry();
 
     const empty = gl.createVertexArray();
     const rocks = H.stream([4, 4], true), marks = H.stream([4, 4, 4], true), lines = H.stream([2], false);
@@ -769,15 +769,6 @@
     }
 
     const MATS = [hex('#8b9099'), hex('#94705a'), hex('#a3927f'), hex('#a9dcef'), C.paper, C.paper, hex('#a59f98')];
-    // how far a rocky world's surface is seared, 0 to 1. It spreads from the wound over a second or so
-    const seared = new WeakMap();
-    function scorch(b, time) {
-      const aim = Math.max(0, Math.min(1, (b.avgTemp - b.def.temp - 60) / 700)), was = seared.get(b);
-      if (!was || time === 0) { seared.set(b, { k: 0, time }); return 0; }
-      was.k += (aim - was.k) * Math.min(1, (time - was.time) * 0.9);
-      was.time = time;
-      return was.k;
-    }
     const heatOf = T => Math.max(0, Math.min(1, (T - 1200) / 11000));
 
     function draw(sim, view) {

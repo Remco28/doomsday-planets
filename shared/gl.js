@@ -406,7 +406,17 @@
       return { verts: v, indices: n };
     }
 
-    return { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh };
+    // how far a rocky world's surface is seared, 0 to 1. It spreads from the wound over a second or so
+    const seared = new WeakMap();
+    function scorch(b, time) {
+      const aim = Math.max(0, Math.min(1, (b.avgTemp - b.def.temp - 60) / 700)), was = seared.get(b);
+      if (!was || time === 0) { seared.set(b, { k: 0, time }); return 0; }
+      was.k += (aim - was.k) * Math.min(1, (time - was.time) * 0.9);
+      was.time = time;
+      return was.k;
+    }
+
+    return { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch };
   }
 
   // A square grid pulled towards every mass

@@ -213,6 +213,7 @@
   uniform vec3 u_lightCol[4];
   uniform vec4 u_scars[8];     // u, v, age, size
   uniform int u_nScars;
+  uniform vec2 u_scorch;       // how seared, normal temperature
   ${LAVA}
   vec2 lonlat(vec3 q, float spin) {
     return vec2(fract((atan(q.x, q.z) + spin) / 6.2831853), asin(clamp(q.y, -1.0, 1.0)) / 3.14159265 + 0.5);
@@ -265,9 +266,19 @@
       float cloud = step(0.62, textureLod(u_cloud, lonlat(q, u_spin * 1.25 + 0.6), u_lod).a);
       albedo = mix(albedo, vec3(0.95, 0.98, 1.0), cloud);
     }
+    // seared rock: oceans boil off and bare dark crust spreads from the wound
+    bool ember = false;
+    if (u_kind == 0) {
+      float s = u_scorch.x * 1.15 + clamp((v_temp - u_scorch.y - 120.0) / 700.0, 0.0, 1.0) - texture(u_noise, q.xy * 0.42 + q.z * 0.19).g;
+      if (s > 0.0) {
+        albedo = vec3(0.50, 0.37, 0.31) * (dot(tex.rgb, vec3(0.3, 0.59, 0.11)) > 0.33 ? 1.0 : 0.66);
+        ember = s > 0.25 && abs(texture(u_noise, q.xy * 0.8 + q.z * 0.37 + 0.5).r * 2.0 - 1.0) < 0.06;
+      }
+    }
     // light falls in flat steps, with the night side kept readable
     float step3 = ndl < -0.10 ? 0.20 : ndl < 0.22 ? 0.52 : ndl < 0.62 ? 0.88 : 1.10;
     vec3 col = albedo * step3 + vec3(0.02, 0.03, 0.09) * (1.1 - step3);
+    if (ember) col = lava(2000.0);
     // glow from nearby explosions
     for (int i = 0; i < 4; i++) {
       vec4 L = u_lights[i];
@@ -474,20 +485,11 @@
   uniform sampler2D u_scene, u_lut, u_noise;
   uniform vec2 u_res; uniform float u_time, u_flash, u_glitch;
   uniform vec3 u_flashColor;
-  uniform vec4 u_waves[6];     // x, y (css px, y down), radius px, strength
   uniform vec4 u_holes[3];     // x, y, radius px, on
   void main() {
     vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
     vec2 off = vec2(0.0);
     float shadow = 1.0;
-    for (int i = 0; i < 6; i++) {
-      vec4 w = u_waves[i];
-      if (w.w <= 0.001) continue;
-      vec2 d = px - w.xy; float l = length(d) + 1e-3;
-      float k = (l - w.z) / (18.0 + w.z * 0.09);
-      float bump = exp(-k * k) * w.w;
-      off -= d / l * bump * 12.0 * clamp(-k * 2.0 + 0.4, -1.0, 1.0);
-    }
     for (int i = 0; i < 3; i++) {
       vec4 h = u_holes[i];
       if (h.w <= 0.0) continue;
@@ -564,7 +566,7 @@
     gl.bindVertexArray(null);
 
     const grainData = new Float32Array(Lab.sim.MAX * 9);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch } = Lab.gl.createGeometry();
     let spriteData = new Float32Array(10 * 6000);
 
     /* planet surfaces */
@@ -596,7 +598,7 @@
     for (const k of BODY_ORDER) tilts[k] = tiltMatrix(BODIES[k]);
 
     let W = 0, Hh = 0, scale = 1, sceneT = null;
-    const waveU = new Float32Array(24), holeU = new Float32Array(12);
+    const holeU = new Float32Array(12);
     const lightU = new Float32Array(16), lightC = new Float32Array(12), scarU = new Float32Array(32);
 
     function resize(cssW, cssH) {
@@ -657,7 +659,7 @@
       gl.uniform3fv(P.planet.u.u_lightCol, lightC);
     }
 
-    function planetUniforms(type, R, atm, spin, pxRadius, scars, time, fade) {
+    function planetUniforms(type, R, atm, spin, pxRadius, scars, time, fade, sear = 0) {
       const def = BODIES[type];
       bind(1, clouds());
       bind(0, surface(type));
@@ -673,6 +675,7 @@
       gl.uniform1i(u.u_kind, def.kind === 'rocky' ? 0 : 1);
       gl.uniform1i(u.u_earth, type === 'earth' ? 1 : 0);
       gl.uniform1i(u.u_bump, def.kind === 'rocky' && type !== 'venus' && type !== 'earth' ? 1 : 0);
+      gl.uniform2f(u.u_scorch, sear, def.temp);
       let n = 0;
       if (scars) for (const sc of scars) {
         scarU[n * 4] = sc.u; scarU[n * 4 + 1] = sc.v; scarU[n * 4 + 2] = time - sc.t; scarU[n * 4 + 3] = sc.size;
@@ -701,7 +704,9 @@
 
     const surfaceColor = {};
     for (const k of BODY_ORDER) surfaceColor[k] = hexRgb(BODIES[k].color).map(c => c * 0.9);
+    surfaceColor.earth = hexRgb([150, 128, 108]);          // broken crust, not blue sea
     const matColor = MATERIALS.map(m => hexRgb(m.color));
+    matColor[0] = hexRgb([139, 144, 153]); matColor[1] = hexRgb([148, 112, 90]);      // cold iron and mantle rock
 
     /* ---------- one frame ---------- */
 
@@ -762,7 +767,7 @@
       for (const b of sim.bodies) {
         if (b.def.kind !== 'rocky' || b.destroyed || b.absorbed || b.intact < 0.2) continue;
         const a = b.def.atmosphere;
-        if (a && b.atm > 0.02) halo(view, b.cx, b.cy, b.R, a.thickness, hexRgb(a.color), a.density * b.atm * b.intact * b.intact * 1.15);
+        if (a && b.atm > 0.02) halo(view, b.cx, b.cy, b.R, a.thickness, hexRgb(a.color), a.density * b.atm * (1 - scorch(b, sim.time)) * b.intact * b.intact * 1.15);
         const hot = Math.max(0, Math.min(1, (b.avgTemp - 700) / 3500));
         if (hot > 0.01) halo(view, b.cx, b.cy, b.R, 0.28, [1.5, 0.45, 0.1], hot * b.intact * 0.75);
       }
@@ -819,7 +824,8 @@
         const m = item.g ? fluidMesh(item.g) : buildMesh(s, b);
         if (!m.indices) continue;
         const scars = item.g ? [].concat(...item.g.members.map(x => x.scars)).slice(-8) : b.scars;
-        planetUniforms(b.type, item.R, b.atm, b.spinPhase, item.R * zoom, scars, sim.time, item.g ? item.g.fade : 1);
+        const sear = item.g ? 0 : scorch(b, sim.time);
+        planetUniforms(b.type, item.R, b.atm * (1 - sear), b.spinPhase, item.R * zoom, scars, sim.time, item.g ? item.g.fade : 1, sear);
         gl.bindVertexArray(mesh.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
         gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, m.verts * 7), gl.STREAM_DRAW);
@@ -842,11 +848,7 @@
       /* ---- composite ---- */
       gl.disable(gl.BLEND);
       gl.bindVertexArray(emptyVAO);
-      waveU.fill(0); holeU.fill(0);
-      view.fx.waves.slice(-6).forEach((w, i) => {
-        const [x, y] = toScreen(w.x, w.y);
-        waveU.set([x, y, w.r * zoom, w.alpha * w.warp], i * 4);
-      });
+      holeU.fill(0);
       sim.holes.slice(-3).forEach((q, i) => {
         const [x, y] = toScreen(q.x, q.y);
         holeU.set([x, y, Math.max(7, q.rc * zoom), 1], i * 4);
@@ -863,7 +865,6 @@
       gl.uniform1f(u.u_flash, view.flash > 0.12 ? 0.35 : 0);
       gl.uniform3fv(u.u_flashColor, view.flashColor || [1, 0.94, 0.86]);
       gl.uniform1f(u.u_glitch, view.glitch || 0);
-      gl.uniform4fv(u.u_waves, waveU);
       gl.uniform4fv(u.u_holes, holeU);
       gl.bindVertexArray(emptyVAO);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

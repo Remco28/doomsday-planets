@@ -5,7 +5,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER } = Lab.data;
-  const { FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix } = Lab.gl;
+  const { FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint } = Lab.gl;
 
   // the sun sits nearer the reader than in the phone version, for a slimmer shadow
   const LIGHT = (v => { const l = Math.hypot(...v); return v.map(c => c / l); })([-0.50, 0.52, 0.72]);
@@ -176,20 +176,20 @@
   layout(location=0) in vec2 a_pos;
   layout(location=1) in vec2 a_uv;
   layout(location=2) in vec2 a_n;
-  layout(location=3) in float a_temp;
+  layout(location=3) in vec2 a_temp;
   ${CAMERA}
   uniform vec2 u_center;
-  out vec2 v_uv, v_n, v_px; out float v_temp;
-  void main() { v_uv = a_uv; v_n = a_n; v_temp = a_temp; v_px = (a_pos - u_center) * u_zoom; gl_Position = project(a_pos); }`;
+  out vec2 v_uv, v_n, v_px; out float v_temp, v_sear;
+  void main() { v_uv = a_uv; v_n = a_n; v_temp = a_temp.x; v_sear = a_temp.y; v_px = (a_pos - u_center) * u_zoom; gl_Position = project(a_pos); }`;
 
   const PLANET_FS = `#version 300 es
   precision highp float;
-  in vec2 v_uv, v_n, v_px; in float v_temp;
+  in vec2 v_uv, v_n, v_px; in float v_temp, v_sear;
   ${PLATE_OUT}
   ${TONE}
   uniform sampler2D u_map, u_noise;
   uniform mat3 u_tilt;
-  uniform float u_spin, u_lod, u_fade, u_id, u_ss, u_rpx, u_boil; uniform vec2 u_scorch;
+  uniform float u_spin, u_lod, u_fade, u_id, u_ss, u_rpx, u_boil, u_scorch;
   uniform vec3 u_light, u_a, u_b, u_c;
   uniform vec2 u_weight;
   uniform int u_kind, u_nScars;
@@ -242,7 +242,7 @@
     // seared rock: oceans boil off, plants and clouds go, and bare dark crust spreads from the wound
     if (u_kind == 0) {
       float n = texture(u_noise, q.xy * 0.42 + q.z * 0.19).g;
-      float s = u_scorch.x * 1.15 + clamp((v_temp - u_scorch.y - 120.0) / 700.0, 0.0, 1.0) - n;
+      float s = u_scorch * 1.15 + v_sear - n;
       if (s > 0.0) {
         col = m.r > 0.5 ? CRUST : CRUST * 0.62;
         ink = max(line(m.r, u_weight.x * brush), step(0.5, m.b) * face);
@@ -614,11 +614,11 @@
       print: H.program(FULL_VS, PRINT_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
 
     const empty = gl.createVertexArray();
     const rocks = H.stream([4, 4], true), marks = H.stream([4, 4, 4], true), lines = H.stream([2], false);
-    const mesh = H.stream([2, 2, 2, 1], false), indexBuf = gl.createBuffer();
+    const mesh = H.stream([2, 2, 2, 2], false), indexBuf = gl.createBuffer();
     gl.bindVertexArray(mesh.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuf); gl.bindVertexArray(null);
     const rockData = new Float32Array(Lab.sim.MAX * 8);
     let fieldData = new Float32Array((Lab.sim.MAX + 400) * 8), markData = new Float32Array(12 * 4000), markN = 0;
@@ -745,7 +745,7 @@
       bind(1, smoothTex);
       gl.uniform1i(u.u_map, 0); gl.uniform1i(u.u_noise, 1);
       gl.uniform3fv(u.u_light, LIGHT);
-      gl.uniformMatrix3fv(u.u_tilt, false, tilts[type]);
+      gl.uniformMatrix3fv(u.u_tilt, false, o.axes || tilts[type]);
       gl.uniform2f(u.u_center, o.x, o.y);
       gl.uniform1f(u.u_spin, o.spin);
       const rpx = o.R * view.cam.zoom;
@@ -755,7 +755,7 @@
       gl.uniform3fv(u.u_a, inks[type][0]); gl.uniform3fv(u.u_b, inks[type][1]); gl.uniform3fv(u.u_c, inks[type][2]);
       const fine = Math.max(0.45, Math.min(1, rpx / 130));      // small worlds get a finer pen
       gl.uniform2f(u.u_weight, WEIGHT[type][0] * fine, WEIGHT[type][1] * fine);
-      gl.uniform2f(u.u_scorch, o.scorch || 0, BODIES[type].temp);
+      gl.uniform1f(u.u_scorch, o.scorch || 0);
       gl.uniform1i(u.u_kind, BODIES[type].kind === 'rocky' ? 0 : 1);
       const scars = (o.scars || []).slice(-8);
       scars.forEach((s, i) => scarU.set([s.u, s.v, o.time - s.t, s.size], i * 4));
@@ -763,7 +763,7 @@
       gl.uniform4fv(u.u_scars, scarU);
       gl.bindVertexArray(mesh.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-      gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, m.verts * 7), gl.STREAM_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, m.verts * 8), gl.STREAM_DRAW);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData.subarray(0, m.indices), gl.STREAM_DRAW);
       gl.drawElements(gl.TRIANGLES, m.indices, gl.UNSIGNED_SHORT, 0);
     }
@@ -779,6 +779,7 @@
 
       /* which particles are still part of a whole world? */
       const fluids = buildFluids(sim);
+      turnWorlds(sim);
       used.fill(0); damaged.fill(0);
       for (const b of sim.bodies) {
         if (isFluid(b)) { for (let i = b.start; i < b.end; i++) used[i] = fluidIn[i]; continue; }
@@ -800,7 +801,7 @@
           if (!s.alive[i] || (used[i] && !damaged[i])) continue;
           const T = s.temp[i], mat = s.mat[i], r = s.rad[i];
           const gas = mat === 4 || mat === 5 || (s.boiled[i] && mat === 3);
-          if (gas && T < 3500) { addField(s.px[i], s.py[i], r * 0.9, -1, mat === 3 ? MATS[3] : own, 0.85); continue; }
+          if (gas && T < 3500) { addField(s.px[i], s.py[i], r * (mat === 3 ? 0.9 : 0.62), -1, mat === 3 ? MATS[3] : own, mat === 3 ? 0.85 : 0.6); continue; }      // torn-off gas is a wisp, not a ball
           if (T > 1500 && !(mat === 3 && !s.boiled[i])) { addField(s.px[i], s.py[i], r * 0.95, heatOf(T), C.red, used[i] ? 0.3 : s.boiled[i] ? 0.95 : 0.55); continue; }
           const shallow = s.u[i] * s.u[i] + s.v[i] * s.v[i] > 0.72;
           const c = shallow ? own : MATS[mat], k = nRock++ * 8, q = (i * 0.7548777) % 1;
@@ -866,7 +867,8 @@
           mark(SLIVER, (a.x + q.x) / 2, (a.y + q.y) / 2, (q.x - a.x) * 0.6, (q.y - a.y) * 0.6, 2.6 * f * px, C.paper);
         }
       }
-      for (const g of fx.rings) mark(DOT, g.x, g.y, 0, 0, Math.max(g.size * 1.15, 0.75 * px), g.shade || (g.shade = g.a > 0.42 ? C.paper : hex('#d9bd86')));
+      const ringGrains = front => { for (const g of fx.rings) if (g.z > 0 === front) mark(DOT, g.x, g.y, 0, 0, Math.max(g.size * 1.15, 0.75 * px), g.shade || (g.shade = g.a > 0.42 ? C.paper : hex('#d9bd86')), 1, front ? 1 + g.of % 46 : 0); };
+      ringGrains(false);
       for (const b of sim.bodies) {
         const air = b.def.atmosphere;
         if (!air || !air.strippable || b.destroyed || b.absorbed || b.intact < 0.35 || b.atm < 0.03 || scorch(b, sim.time) > 0.3) continue;
@@ -910,12 +912,13 @@
         const m = g ? fluidMesh(g) : buildMesh(s, b);
         if (!m.indices) continue;
         world(view, b.type, {
-          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R: R * size, scorch: g ? 0 : scorch(b, sim.time), spin: b.spinPhase + FACE[b.type] + b.id * (b.type === 'earth' ? 1.75 : 0), id: 1 + b.id % 46, ss, time: sim.time,
-          fade: 1, scars: g ? [].concat(...g.members.map(x => x.scars)) : b.scars
+          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R: R * size, scorch: g ? 0 : scorch(b, sim.time), axes: axes(b), spin: FACE[b.type] - b.spinPhase + b.id * (b.type === 'earth' ? 1.75 : 0), id: 1 + b.id % 46, ss, time: sim.time,
+          fade: 1, scars: g ? [].concat(...g.members.map(x => cloudScars(x, FACE[x.type]))) : b.scars
         }, m);
       }
 
       // things in front
+      ringGrains(true);
       for (const q of fx.sparks) {
         if (q.skip === undefined) q.skip = Math.random() < 0.45;      // the phone's screen needs more of them than a pen does
         if (q.skip) continue;
@@ -979,6 +982,7 @@
     /* A portrait on clear paper, for the menus and the view from the ground */
     const thumbs = {}, blankThumb = document.createElement('canvas');
     function thumbnail(type, size, turn = 0) {
+      type = BODIES[type].look || type;
       if (type !== 'earth') turn = 0;
       const key = `${type} ${size} ${turn}`;
       if (thumbs[key]) return thumbs[key];
@@ -992,17 +996,18 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
       gl.viewport(0, 0, big, big);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      if (def.ringSystem) {
+      const ring = front => {
+        if (!def.ringSystem) return;
+        const dot = (r, a, w, c) => { const q = ringPoint(def, a); if (q.z > 0 === front) mark(DOT, q.x * r * R, q.y * r * R, 0, 0, w, c, 1, 240); };
         for (const [a, b, alpha] of def.ringSystem.bands) {
-          for (let r = a + 0.03; r <= b; r += 0.07) for (let i = 0; i < 130; i++) {
-            const ang = (i + (r * 40 % 1)) / 130 * Math.PI * 2;
-            mark(DOT, Math.cos(ang) * r * R, Math.sin(ang) * r * R, 0, 0, 0.0155, alpha > 0.5 ? hex('#d6a24c') : hex('#8f7349'), 1, 240);
-          }
-          for (const r of [a, b]) mark(RING, 0, 0, 0, 0, r * R * 1.015, C.black, 0.12, 240, 0.3);
+          for (const r of [a, b]) for (let i = 0; i < 420; i++) dot(r, i / 420 * Math.PI * 2, 0.013, C.black);
+          for (let r = a + 0.02; r < b; r += 0.035) for (let i = 0; i < 260; i++) dot(r, i / 260 * Math.PI * 2, 0.0155, alpha > 0.5 ? hex('#d6a24c') : hex('#8f7349'));
         }
         flush(view, size, size);
-      }
+      };
+      ring(false);
       world(view, type, { x: 0, y: 0, R, spin: FACE[type] + 0.5 + turn * 1.75, id: 1, ss: 2, time: 0, fade: 1 }, ballMesh(R, def.temp), size, size);
+      ring(true);
       print(t, out, size, size, 2, 0, 1, Math.min(1, size / 180));
       const pix = new Uint8Array(big * big * 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb);
@@ -1021,7 +1026,7 @@
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && maps.has(type),
+      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && maps.has(BODIES[type].look || type),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }, get quality() { return ss; }
     };
   }

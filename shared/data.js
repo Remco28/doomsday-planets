@@ -40,7 +40,7 @@
   const BODIES = {
     mercury: {
       key: 'mercury', name: 'Mercury', symbol: '☿', kind: 'rocky', radiusKm: 2439.4, massKg: 3.301e23, density: 5429,
-      escKms: 4.25, tilt: 0.03, temp: 440, rings: 5, spin: 0.04, color: [168, 156, 142],
+      escKms: 4.25, tilt: 0.03, temp: 440, rings: 5, spin: 0.001, color: [168, 156, 142],
       atmosphere: null,
       layers: [
         { name: 'Iron core (partly molten)', mat: 0, to: 0.828, rho: 7000, simTo: 0.80 },
@@ -50,9 +50,22 @@
       fact: 'Mostly a giant iron ball: the core reaches about 83% of the way out.',
       breakup: 'Thin rock shell peels off and exposes a huge iron core.'
     },
+    // Mercury as it may have been born, with an ordinary share of iron. Only the story scene uses it
+    youngmercury: {
+      key: 'youngmercury', look: 'mercury', name: 'Young Mercury', symbol: '☿', kind: 'rocky', radiusKm: 3510, massKg: 7.43e23, density: 4102,
+      escKms: 5.32, tilt: 0.03, temp: 440, rings: 9, spin: 0.02, color: [168, 156, 142],
+      atmosphere: null,
+      layers: [
+        { name: 'Iron core',       mat: 0, to: 0.56,  rho: 7000, simTo: 0.50 },
+        { name: 'Silicate mantle', mat: 1, to: 0.985, rho: 3500, simTo: 0.88 },
+        { name: 'Crust',           mat: 2, to: 1.0,   rho: 2900, simTo: 1.1 }
+      ],
+      fact: 'A guess at Mercury’s youth: over twice today’s mass, with a normal share of iron.',
+      breakup: 'A hard enough hit throws off the rock and leaves mostly core.'
+    },
     venus: {
       key: 'venus', name: 'Venus', symbol: '♀', kind: 'rocky', radiusKm: 6051.8, massKg: 4.867e24, density: 5243,
-      escKms: 10.36, tilt: 177.4, temp: 737, rings: 7, spin: -0.02, color: [226, 186, 120],
+      escKms: 10.36, tilt: 177.4, temp: 737, rings: 7, spin: 0.0002, color: [226, 186, 120],
       atmosphere: { color: [255, 214, 150], thickness: 0.17, density: 1.0, strippable: true, note: '92× Earth air pressure, mostly CO₂' },
       layers: [
         { name: 'Iron core',       mat: 0, to: 0.51,  rho: 10900, simTo: 0.53 },
@@ -64,7 +77,7 @@
     },
     earth: {
       key: 'earth', name: 'Earth', symbol: '⊕', kind: 'rocky', radiusKm: 6371.0, massKg: 5.972e24, density: 5513,
-      escKms: 11.19, tilt: 23.4, temp: 288, rings: 7, spin: 0.11, color: [86, 150, 230],
+      escKms: 11.19, tilt: 23.4, temp: 288, rings: 7, spin: 0.0587, color: [86, 150, 230],
       atmosphere: { color: [90, 170, 255], thickness: 0.13, density: 0.8, strippable: true, note: '1 bar of N₂ and O₂' },
       layers: [
         { name: 'Iron-nickel core (inner solid, outer liquid)', mat: 0, to: 0.546, rho: 10900, simTo: 0.55 },
@@ -76,7 +89,7 @@
     },
     moon: {
       key: 'moon', name: 'Moon', symbol: '☾', kind: 'rocky', radiusKm: 1737.4, massKg: 7.346e22, density: 3340,
-      escKms: 2.38, tilt: 6.7, temp: 250, rings: 4, spin: 0.03, color: [186, 186, 190],
+      escKms: 2.38, tilt: 6.7, temp: 250, rings: 4, spin: 0.0021, color: [186, 186, 190],
       atmosphere: null,
       layers: [
         { name: 'Small iron core', mat: 0, to: 0.19,  rho: 7000, simTo: 0.24 },
@@ -88,10 +101,10 @@
     },
     mars: {
       key: 'mars', name: 'Mars', symbol: '♂', kind: 'rocky', radiusKm: 3389.5, massKg: 6.417e23, density: 3934,
-      escKms: 5.03, tilt: 25.2, temp: 210, rings: 5, spin: 0.10, color: [214, 106, 60],
+      escKms: 5.03, tilt: 25.2, temp: 210, rings: 5, spin: 0.0571, color: [214, 106, 60],
       atmosphere: { color: [255, 158, 120], thickness: 0.07, density: 0.45, strippable: true, note: 'Thin CO₂, under 1% of Earth’s pressure' },
       layers: [
-        { name: 'Liquid iron-sulfur core', mat: 0, to: 0.54,  rho: 6000, simTo: 0.55 },
+        { name: 'Liquid iron-sulfur core', mat: 0, to: 0.49,  rho: 6500, simTo: 0.50 },
         { name: 'Silicate mantle',         mat: 1, to: 0.985, rho: 3500, simTo: 0.85 },
         { name: 'Crust',                   mat: 2, to: 1.0,   rho: 2900, simTo: 1.1 }
       ],
@@ -100,7 +113,7 @@
     },
     jupiter: {
       key: 'jupiter', name: 'Jupiter', symbol: '♃', kind: 'gas', radiusKm: 69911, massKg: 1.898e27, density: 1326,
-      escKms: 60.2, tilt: 3.1, temp: 165, rings: 10, spin: 0.09, color: [214, 170, 130], polytrope: true,
+      escKms: 60.2, tilt: 3.1, temp: 165, rings: 10, spin: 0.1416, color: [214, 170, 130], polytrope: true,
       atmosphere: { color: [255, 222, 180], thickness: 0.06, density: 0.7, strippable: false, note: 'No surface: gas just gets denser' },
       layers: [
         { name: 'Fuzzy heavy-element core', mat: 6, to: 0.40, rho: 4000, simTo: 0.30 },
@@ -112,7 +125,7 @@
     },
     saturn: {
       key: 'saturn', name: 'Saturn', symbol: '♄', kind: 'gas', radiusKm: 58232, massKg: 5.683e26, density: 687,
-      escKms: 36.09, tilt: 26.7, temp: 135, rings: 9, spin: 0.09, color: [226, 200, 142], polytrope: true,
+      escKms: 36.09, tilt: 26.7, temp: 135, rings: 9, spin: 0.1319, color: [226, 200, 142], polytrope: true,
       atmosphere: { color: [255, 228, 170], thickness: 0.07, density: 0.6, strippable: false, note: 'Less dense than water on average' },
       // ring radii in Saturn radii (C, B, Cassini gap, A)
       ringSystem: { count: 1500, bands: [[1.28, 1.57, 0.28, [150, 130, 112]], [1.58, 2.01, 0.9, [232, 210, 170]], [2.09, 2.34, 0.65, [200, 184, 158]]] },
@@ -126,7 +139,7 @@
     },
     uranus: {
       key: 'uranus', name: 'Uranus', symbol: '⛢', kind: 'ice', radiusKm: 25362, massKg: 8.681e25, density: 1270,
-      escKms: 21.38, tilt: 97.8, temp: 78, rings: 8, spin: -0.07, color: [150, 214, 222],
+      escKms: 21.38, tilt: 97.8, temp: 78, rings: 8, spin: 0.0815, color: [150, 214, 222],
       atmosphere: { color: [168, 236, 244], thickness: 0.09, density: 0.75, strippable: false, note: 'H₂, He and methane (the blue-green tint)' },
       ringSystem: { count: 260, bands: [[1.63, 1.68, 0.4, [128, 140, 150]], [1.98, 2.03, 0.75, [150, 164, 176]]] },
       layers: [
@@ -139,7 +152,7 @@
     },
     neptune: {
       key: 'neptune', name: 'Neptune', symbol: '♆', kind: 'ice', radiusKm: 24622, massKg: 1.0241e26, density: 1638,
-      escKms: 23.56, tilt: 28.3, temp: 72, rings: 8, spin: 0.08, color: [72, 124, 232],
+      escKms: 23.56, tilt: 28.3, temp: 72, rings: 8, spin: 0.0873, color: [72, 124, 232],
       atmosphere: { color: [110, 165, 255], thickness: 0.09, density: 0.85, strippable: false, note: 'Fastest winds of any planet' },
       layers: [
         { name: 'Rocky core',                mat: 6, to: 0.25, rho: 9000, simTo: 0.26 },
@@ -193,8 +206,7 @@
     };
   }
 
-  for (const key of BODY_ORDER) {
-    const b = BODIES[key];
+  for (const b of Object.values(BODIES)) {
     const model = layerModel(b);
     b.bindingJ = model.bindingJ;
     b.massFrac = model.massFrac;
@@ -214,26 +226,26 @@
     { id: 'classic2',  group: 'move', key: '3', name: 'Classic 2-World Incursion', tag: '2 Worlds', tagClass: 'double',
       desc: 'A vs B head-on. The cleanest test of tides and impact physics.', mode: 'double', approach: 3.5, angle: 0, stagger: 0, dist: 7.5 },
     { id: 'grazing',   group: 'move', key: '4', name: 'Grazing Moon-Maker', tag: 'Oblique', tagClass: 'chaos',
-      desc: 'Glancing blows shear off glowing arms that can clump into moons.', mode: 'triple', approach: 4.0, angle: 18, stagger: 2.0, dist: 7.5 },
+      desc: 'Glancing blows shear off glowing arms. Some of it can stay in orbit.', mode: 'triple', approach: 4.0, angle: 18, stagger: 2.0, dist: 7.5 },
     { id: 'slingshot', group: 'move', key: '5', name: '3-Body Tidal Slingshot', tag: 'Chaos', tagClass: 'chaos',
-      desc: 'Fast near-misses whip all three through each other’s Roche limits.', mode: 'triple', approach: 6.0, angle: 19, stagger: 0, dist: 7.6 },
+      desc: 'Three Earths, and nothing touches. Gravity alone swings them onto new paths.', mode: 'triple', approach: 5.0, angle: 24, stagger: 0, dist: 7.6 },
     { id: 'binary',    group: 'move', key: '6', name: 'Binary Pair + Rogue Third', tag: '2+1 Orbit', tagClass: 'chaos',
       desc: 'A and C dance in orbit while B plunges in at high speed.', mode: 'binary', approach: 10.5, angle: 14, stagger: 0, dist: 8.2 },
     { id: 'defense',   group: 'move', key: '7', name: 'Plasma Deflection Challenge', tag: 'Reed Plan', tagClass: 'tech',
       desc: 'A slow drift. Fire the cannons (P) early and try to save all three.', mode: 'triple', approach: 1.0, angle: 12, stagger: 0, dist: 8.8 },
 
     { id: 'theia',     group: 'story', key: '8', name: 'Birth of the Moon', tag: 'Theia', tagClass: 'story',
-      desc: 'A Mars-sized world clips the young Earth. This is the leading origin story of our Moon.', mode: 'double',
-      bodies: ['earth', 'mars'], approach: 2.0, angle: 30, stagger: 0, dist: 5.0 },
+      desc: 'Theia, a bit heavier than Mars, clips the fast-spinning young Earth. Most of the rubble falls back. The little that stays in orbit is enough for a moon.', mode: 'double',
+      bodies: ['earth', 'mars'], masses: [1, 1.6], extra: [{ spin: -0.28 }, { name: 'Theia' }], approach: 2.4, angle: 37, stagger: 0, dist: 4.0 },
     { id: 'sl9',       group: 'story', key: '9', name: 'Jupiter Takes a Hit', tag: 'SL9-style', tagClass: 'story',
-      desc: 'Two Moon-sized bodies dive into Jupiter. In 1994, comet Shoemaker-Levy 9 left dark scars like these.', mode: 'staggered',
+      desc: 'Two Moon-sized bodies dive into Jupiter. In 1994, pieces of comet Shoemaker-Levy 9 only about a kilometer wide left dark marks as big as Earth.', mode: 'staggered',
       bodies: ['jupiter', 'moon', 'moon'], approach: 14, angle: 14, stagger: 5, dist: 3.4 },
     { id: 'uranus',    group: 'story', key: '0', name: 'Who Tipped Uranus?', tag: 'Ice giant', tagClass: 'story',
-      desc: 'A rocky world hits Uranus off-center. Something like this probably knocked it sideways.', mode: 'double',
-      bodies: ['uranus', 'earth'], masses: [1, 2], approach: 7, angle: 27, stagger: 0, dist: 3.8 },
-    { id: 'mercury',   group: 'story', key: '', name: 'Mercury’s Lost Mantle', tag: 'Hit & run', tagClass: 'story',
-      desc: 'A fast glancing blow strips rock off Mercury. One idea for why it is nearly all iron.', mode: 'double',
-      bodies: ['venus', 'mercury'], masses: [1, 2], approach: 12, angle: 12, stagger: 0, dist: 6.5 },
+      desc: 'Uranus starts upright. An off-center hit by a world three times as heavy as Earth may be what tipped it over.', mode: 'double',
+      bodies: ['uranus', 'earth'], masses: [1, 3], extra: [{ tilt: 4, day: 0.02, rings: false }, { name: 'Rogue world', look: 'mercury' }], approach: 7, angle: 27, stagger: 0, dist: 3.8 },
+    { id: 'mercury',   group: 'story', key: '', name: 'Mercury’s Lost Mantle', tag: 'Stripped', tagClass: 'story',
+      desc: 'A fast, head-on hit blasts the rock off a bigger young Mercury. One idea for why about 70% of today’s Mercury is iron.', mode: 'double',
+      bodies: ['youngmercury', 'moon'], masses: [1, 1.7], extra: [{}, { name: 'Rogue world', look: 'mercury' }], approach: 13, angle: 1, stagger: 0, dist: 6.5 },
     { id: 'titans',    group: 'story', key: '', name: 'Clash of the Titans', tag: 'Gas giants', tagClass: 'story',
       desc: 'Jupiter meets Saturn. No surfaces, no shards, just a planet-sized splash.', mode: 'double',
       bodies: ['jupiter', 'saturn'], approach: 6, angle: 22, stagger: 0, dist: 3.4 },

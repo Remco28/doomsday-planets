@@ -179,6 +179,14 @@
     return new Float32Array([cr, cp * sr, sp * sr, -sr, cp * cr, sp * cr, 0, -sp, cp]);
   }
 
+  /* A point in a world's ring plane, in the simulation's directions (y down, z toward the viewer):
+   * r in planet radii at angle a, and the direction it orbits in */
+  function ringPoint(body, a) {
+    const m = tiltMatrix(body), c = Math.cos(a), s = Math.sin(a);
+    return { x: m[0] * s + m[2] * c, y: -(m[3] * s + m[5] * c), z: m[6] * s + m[8] * c,
+      vx: m[0] * c - m[2] * s, vy: -(m[3] * c - m[5] * s), vz: m[6] * c - m[8] * s };
+  }
+
   const hexRgb = rgb => rgb.map(v => v / 255);
 
   // White noise, and the same numbers blurred into tileable fractal noise
@@ -215,7 +223,7 @@
   /* ------------------------------------------------------------------ geometry */
 
   function createGeometry() {
-    const meshData = new Float32Array(1200 * 7);
+    const meshData = new Float32Array(1200 * 8);
     const indexData = new Uint16Array(8000);
     const used = new Uint8Array(Lab.sim.MAX), damaged = new Uint8Array(Lab.sim.MAX);
 
@@ -225,13 +233,14 @@
       const N = b.end - b.start;
       const ca = Math.cos(b.angle), sa = Math.sin(b.angle);
       let v = 0, n = 0;
-      const push = (x, y, u, w, temp) => {
-        meshData[v * 7] = x; meshData[v * 7 + 1] = y;
-        meshData[v * 7 + 2] = u; meshData[v * 7 + 3] = w;
-        meshData[v * 7 + 4] = u * ca - w * sa; meshData[v * 7 + 5] = u * sa + w * ca;
-        meshData[v * 7 + 6] = temp; v++;
+      const push = (x, y, u, w, temp, seared) => {
+        const k = v++ * 8;
+        meshData[k] = x; meshData[k + 1] = y;
+        meshData[k + 2] = u; meshData[k + 3] = w;
+        meshData[k + 4] = u * ca - w * sa; meshData[k + 5] = u * sa + w * ca;
+        meshData[k + 6] = temp; meshData[k + 7] = seared;
       };
-      for (let i = b.start; i < b.end; i++) push(s.px[i], s.py[i], s.u[i], s.v[i], s.temp[i]);
+      for (let i = b.start; i < b.end; i++) push(s.px[i], s.py[i], s.u[i], s.v[i], s.temp[i], s.seared[i]);
       const tris = b.tris;
       for (let t = 0, f = 0; t < tris.length; t += 3, f++) {
         if (b.broken[f]) continue;
@@ -253,7 +262,7 @@
         let dx = s.px[i] - b.cx, dy = s.py[i] - b.cy;
         const d = Math.hypot(dx, dy) || 1;
         const grow = Math.max(0, 1.05 - len) * b.R;
-        push(s.px[i] + dx / d * grow, s.py[i] + dy / d * grow, s.u[i] / len * 1.05, s.v[i] / len * 1.05, s.temp[i]);
+        push(s.px[i] + dx / d * grow, s.py[i] + dy / d * grow, s.u[i] / len * 1.05, s.v[i] / len * 1.05, s.temp[i], s.seared[i]);
       }
       const spacing = b.R * 6.2832 / count;
       for (let k = 0; k < count; k++) {
@@ -372,28 +381,71 @@
     }
 
     // Giants spin fast enough to bulge at the equator. Real flattening, seen at the angle of their tilt
-    const FLAT = { jupiter: 0.065, saturn: 0.098, uranus: 0.023, neptune: 0.017 }, flats = {};
+    const FLAT = { jupiter: 0.065, saturn: 0.098, uranus: 0.023, neptune: 0.017 };
     function flatten(b) {
-      if (!flats[b.type]) {
-        const t = tiltMatrix(b.def), x = t[1], y = -t[4];            // where the pole points on screen
-        flats[b.type] = [(FLAT[b.type] || 0) * (x * x + y * y), Math.atan2(y, x)];
+      const t = axes(b), x = t[1], y = -t[4];            // where the pole points on screen
+      return [(FLAT[b.type] || 0) * (x * x + y * y), Math.atan2(y, x)];
+    }
+
+    /* Which way a world faces: a matrix from picture directions (y up, z toward the viewer) to the globe.
+     * A giant's bands always run round its spin axis. Its own day turns about the tilted pole, and an
+     * off-center hit adds spin about the line of sight, so the pole swings to the sum of the two. */
+    const facing = new WeakMap();
+    function axes(b) {
+      const f = facing.get(b);
+      return f ? f.m : tiltMatrix(b);
+    }
+    function turnWorlds(sim) {
+      for (const b of sim.bodies) {
+        let f = facing.get(b);
+        if (!f || sim.time === 0) { f = { m: tiltMatrix(b), home: null, time: sim.time }; f.home = [f.m[1], f.m[4], f.m[7]]; facing.set(b, f); }
+        const dt = sim.time - f.time;
+        f.time = sim.time;
+        if (dt <= 0 || b.def.kind === 'rocky') continue;      // rock carries its map with it; only fluid re-forms its bands
+        let want = [f.home[0] * b.day, f.home[1] * b.day, f.home[2] * b.day - b.turn];
+        const size = Math.hypot(...want) || 1, from = [f.m[1], f.m[4], f.m[7]];
+        want = want.map(x => x / size);
+        const axis = [from[1] * want[2] - from[2] * want[1], from[2] * want[0] - from[0] * want[2], from[0] * want[1] - from[1] * want[0]];
+        const sin = Math.hypot(...axis), angle = Math.atan2(sin, from[0] * want[0] + from[1] * want[1] + from[2] * want[2]) * Math.min(1, dt * 0.8);
+        if (sin < 1e-4 || angle < 1e-5) continue;
+        const [x, y, z] = axis.map(q => q / sin), c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
+        for (let r = 0; r < 3; r++) {                            // turn each of the globe's own axes the same way
+          const p = f.m[r], q = f.m[r + 3], w = f.m[r + 6], d = (x * p + y * q + z * w) * k;
+          f.m[r] = p * c + (y * w - z * q) * s + x * d;
+          f.m[r + 3] = q * c + (z * p - x * w) * s + y * d;
+          f.m[r + 6] = w * c + (x * q - y * p) * s + z * d;
+        }
       }
-      return flats[b.type];
+    }
+    // Dark marks on a giant ride round with its clouds, and go out of sight on the far side
+    function cloudScars(b, face) {
+      const m = axes(b), turn = b.spinPhase - face, c = Math.cos(turn), s = Math.sin(turn), out = [];
+      for (const sc of b.scars) {
+        if (!sc.at) {
+          const l = Math.max(1, Math.hypot(sc.x, sc.y) / 0.94), x = sc.x / l, y = -sc.y / l, z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+          const q = [0, 1, 2].map(r => m[r] * x + m[r + 3] * y + m[r + 6] * z);
+          sc.at = [q[0] * c - q[2] * s, q[1], q[0] * s + q[2] * c];
+        }
+        const q = [sc.at[0] * c + sc.at[2] * s, sc.at[1], sc.at[2] * c - sc.at[0] * s];
+        const v = [0, 3, 6].map(k => m[k] * q[0] + m[k + 1] * q[1] + m[k + 2] * q[2]);
+        if (v[2] > 0.05) out.push({ u: v[0], v: -v[1], t: sc.t, size: sc.size * Math.min(1, 0.45 + v[2]) });
+      }
+      return out;
     }
 
     function fluidMesh(g) {
-      const angle = g.lead.angle, [flat, pole] = flatten(g.lead);
+      const [flat, pole] = flatten(g.lead);
       let v = 0, n = 0;
-      const push = (x, y, u, w, temp) => { meshData.set([x, y, u, w, 0, 0, temp], v * 7); v++; };
+      const push = (x, y, u, w, temp) => { meshData.set([x, y, u, w, 0, 0, temp, 0], v * 8); v++; };
       push(g.cx, g.cy, 0, 0, g.mean);
       for (let r = 1; r <= RINGS; r++) {
         const rr = r / RINGS * 1.05;
         for (let k = 0; k < SECT; k++) {
           const a = (k + 0.5) / SECT * 6.2831853 - Math.PI;
-          const reach = g.R * (1 + (g.prof[k] - 1) * Math.min(1, rr)) * (1 - flat * Math.cos(a - angle - pole) ** 2);
+          const reach = g.R * (1 + (g.prof[k] - 1) * Math.min(1, rr)) * (1 - flat * Math.cos(a - pole) ** 2);
           push(g.cx + Math.cos(a) * rr * reach, g.cy + Math.sin(a) * rr * reach,
-            Math.cos(a - angle) * rr, Math.sin(a - angle) * rr, g.mean + (g.temp[k] - g.mean) * Math.min(1, rr));
-          meshData[(v - 1) * 7 + 4] = Math.cos(a) * rr; meshData[(v - 1) * 7 + 5] = Math.sin(a) * rr;
+            Math.cos(a) * rr, Math.sin(a) * rr, g.mean + (g.temp[k] - g.mean) * Math.min(1, rr));
+          meshData[(v - 1) * 8 + 4] = Math.cos(a) * rr; meshData[(v - 1) * 8 + 5] = Math.sin(a) * rr;
         }
       }
       for (let k = 0; k < SECT; k++) { indexData[n++] = 0; indexData[n++] = 1 + k; indexData[n++] = 1 + (k + 1) % SECT; }
@@ -412,7 +464,7 @@
     function ballMesh(R, temp) {
     const N = 48;
       let v = 0, n = 0;
-      const push = (x, y, u, w) => { meshData.set([x, y, u, w, u, w, temp], v * 7); v++; };
+      const push = (x, y, u, w) => { meshData.set([x, y, u, w, u, w, temp, 0], v * 8); v++; };
       push(0, 0, 0, 0);
       for (let k = 1; k <= 10; k++) {
         const rr = k / 10 * 1.05;
@@ -433,17 +485,18 @@
       return { verts: v, indices: n };
     }
 
-    // how far a rocky world's surface is seared, 0 to 1. It spreads from the wound over a second or so
+    // How far a rocky world's surface is seared, 0 to 1. It spreads from the wound over a second or so,
+    // and it stays: a cooled world is bare rock, not the old seas and clouds
     const seared = new WeakMap();
     function scorch(b, time) {
-      const aim = Math.max(0, Math.min(1, (b.avgTemp - b.def.temp - 60) / 700)), was = seared.get(b);
+      const aim = Math.max(b.sear, Math.min(1, (b.avgTemp - b.def.temp - 40) / 360)), was = seared.get(b);
       if (!was || time === 0) { seared.set(b, { k: 0, time }); return 0; }
-      was.k += (aim - was.k) * Math.min(1, (time - was.time) * 0.9);
+      was.k += Math.max(0, aim - was.k) * Math.min(1, (time - was.time) * 0.9);
       was.time = time;
       return was.k;
     }
 
-    return { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch };
+    return { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
   }
 
   // A square grid pulled towards every mass
@@ -477,5 +530,5 @@
     return { verts, count: idx.length };
   }
 
-  Lab.gl = { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb, gridLines, createGeometry };
+  Lab.gl = { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb, gridLines, createGeometry };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

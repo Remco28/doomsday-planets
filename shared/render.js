@@ -4,7 +4,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER, MATERIALS } = Lab.data;
-  const { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, hexRgb } = Lab.gl;
+  const { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb } = Lab.gl;
 
 
   const PALETTE = ('050816 0b1030 131c52 24378c 2156c8 3d8bf0 7cc4ff d4f1ff 1c7a8c 58c9c8 a6ece2 1d6b34 4caf3a a5d84a ' +
@@ -194,14 +194,14 @@
   layout(location=0) in vec2 a_pos;
   layout(location=1) in vec2 a_uv;
   layout(location=2) in vec2 a_n;
-  layout(location=3) in float a_temp;
+  layout(location=3) in vec2 a_temp;
   ${CAMERA}
-  out vec2 v_uv, v_n, v_world; out float v_temp;
-  void main() { v_uv = a_uv; v_n = a_n; v_temp = a_temp; v_world = a_pos; gl_Position = project(a_pos); }`;
+  out vec2 v_uv, v_n, v_world; out float v_temp, v_sear;
+  void main() { v_uv = a_uv; v_n = a_n; v_temp = a_temp.x; v_sear = a_temp.y; v_world = a_pos; gl_Position = project(a_pos); }`;
 
   const PLANET_FS = `#version 300 es
   precision highp float;
-  in vec2 v_uv, v_n, v_world; in float v_temp;
+  in vec2 v_uv, v_n, v_world; in float v_temp, v_sear;
   out vec4 o;
   uniform sampler2D u_tex, u_cloud, u_noise;
   uniform mat3 u_tilt;
@@ -213,7 +213,7 @@
   uniform vec3 u_lightCol[4];
   uniform vec4 u_scars[8];     // u, v, age, size
   uniform int u_nScars;
-  uniform vec2 u_scorch;       // how seared, normal temperature
+  uniform float u_scorch;       // how seared
   ${LAVA}
   vec2 lonlat(vec3 q, float spin) {
     return vec2(fract((atan(q.x, q.z) + spin) / 6.2831853), asin(clamp(q.y, -1.0, 1.0)) / 3.14159265 + 0.5);
@@ -269,7 +269,7 @@
     // seared rock: oceans boil off and bare dark crust spreads from the wound
     bool ember = false;
     if (u_kind == 0) {
-      float s = u_scorch.x * 1.15 + clamp((v_temp - u_scorch.y - 120.0) / 700.0, 0.0, 1.0) - texture(u_noise, q.xy * 0.42 + q.z * 0.19).g;
+      float s = u_scorch * 1.15 + v_sear - texture(u_noise, q.xy * 0.42 + q.z * 0.19).g;
       if (s > 0.0) {
         albedo = vec3(0.50, 0.37, 0.31) * (dot(tex.rgb, vec3(0.3, 0.59, 0.11)) > 0.33 ? 1.0 : 0.66);
         ember = s > 0.25 && abs(texture(u_noise, q.xy * 0.8 + q.z * 0.37 + 0.5).r * 2.0 - 1.0) < 0.06;
@@ -559,14 +559,14 @@
     const grains = H.stream([4, 4, 1], true);
     const sprites = H.stream([4, 4, 2], true);
     const lines = H.stream([2], false);
-    const mesh = H.stream([2, 2, 2, 1], false);
+    const mesh = H.stream([2, 2, 2, 2], false);
     const indexBuf = gl.createBuffer();
     gl.bindVertexArray(mesh.vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuf);
     gl.bindVertexArray(null);
 
     const grainData = new Float32Array(Lab.sim.MAX * 9);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
     let spriteData = new Float32Array(10 * 6000);
 
     /* planet surfaces */
@@ -659,12 +659,12 @@
       gl.uniform3fv(P.planet.u.u_lightCol, lightC);
     }
 
-    function planetUniforms(type, R, atm, spin, pxRadius, scars, time, fade, sear = 0) {
+    function planetUniforms(type, R, atm, spin, pxRadius, scars, time, fade, sear = 0, face = tilts[type]) {
       const def = BODIES[type];
       bind(1, clouds());
       bind(0, surface(type));
       const u = P.planet.u;
-      gl.uniformMatrix3fv(u.u_tilt, false, tilts[type]);
+      gl.uniformMatrix3fv(u.u_tilt, false, face);
       gl.uniform1f(u.u_spin, spin);
       gl.uniform1f(u.u_lod, Math.max(0, Math.log2(texH / Math.max(8, pxRadius * scale * 2.4))));
       gl.uniform1f(u.u_R, R);
@@ -675,7 +675,7 @@
       gl.uniform1i(u.u_kind, def.kind === 'rocky' ? 0 : 1);
       gl.uniform1i(u.u_earth, type === 'earth' ? 1 : 0);
       gl.uniform1i(u.u_bump, def.kind === 'rocky' && type !== 'venus' && type !== 'earth' ? 1 : 0);
-      gl.uniform2f(u.u_scorch, sear, def.temp);
+      gl.uniform1f(u.u_scorch, sear);
       let n = 0;
       if (scars) for (const sc of scars) {
         scarU[n * 4] = sc.u; scarU[n * 4 + 1] = sc.v; scarU[n * 4 + 2] = time - sc.t; scarU[n * 4 + 3] = sc.size;
@@ -753,11 +753,13 @@
       }
 
       // Saturn and Uranus rings
-      for (const g of view.fx.rings) sprite(g.x, g.y, 0, 0, Math.max(g.size * 1.6, 2 / zoom), 4, g.r, g.g, g.b, Math.min(1, g.a * 2));
+      const ringGrains = front => { for (const g of view.fx.rings) if (g.z > 0 === front) sprite(g.x, g.y, 0, 0, Math.max(g.size * 1.6, 2 / zoom), 4, g.r, g.g, g.b, Math.min(1, g.a * 2)); };
+      ringGrains(false);
       flushSprites(view, false);
 
       // atmospheres and heat glow, behind the worlds
       const fluids = buildFluids(sim);
+      turnWorlds(sim);
       for (const g of fluids) {
         const a = g.lead.def.atmosphere;
         if (a && g.lead.atm > 0.02) halo(view, g.cx, g.cy, g.R, a.thickness, hexRgb(a.color), a.density * g.lead.atm * g.fade * 1.1);
@@ -823,16 +825,18 @@
         const b = item.b;
         const m = item.g ? fluidMesh(item.g) : buildMesh(s, b);
         if (!m.indices) continue;
-        const scars = item.g ? [].concat(...item.g.members.map(x => x.scars)).slice(-8) : b.scars;
+        const scars = item.g ? [].concat(...item.g.members.map(x => cloudScars(x, 0))).slice(-8) : b.scars;
         const sear = item.g ? 0 : scorch(b, sim.time);
-        planetUniforms(b.type, item.R, b.atm * (1 - sear), b.spinPhase, item.R * zoom, scars, sim.time, item.g ? item.g.fade : 1, sear);
+        planetUniforms(b.type, item.R, b.atm * (1 - sear), -b.spinPhase, item.R * zoom, scars, sim.time, item.g ? item.g.fade : 1, sear, axes(b));
         gl.bindVertexArray(mesh.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-        gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, m.verts * 7), gl.STREAM_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, m.verts * 8), gl.STREAM_DRAW);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData.subarray(0, m.indices), gl.STREAM_DRAW);
         gl.drawElements(gl.TRIANGLES, m.indices, gl.UNSIGNED_SHORT, 0);
       }
 
+      ringGrains(true);
+      flushSprites(view, false);
       for (const q of view.fx.bursts) {
         const age = q.age / q.life;
         if (age <= 0 || age >= 1) continue;
@@ -892,6 +896,7 @@
     /* A little portrait of a world, for menus and the sky view */
     const thumbs = {}, blankThumb = document.createElement('canvas');
     function thumbnail(type, size) {
+      type = BODIES[type].look || type;
       const key = type + size;
       if (thumbs[key]) return thumbs[key];
       if (!ready) { surfaces.request(type); return blankThumb; }
@@ -906,18 +911,20 @@
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.enable(gl.BLEND);
-      if (def.ringSystem) {
+      const ring = front => {
+        if (!def.ringSystem) return;
         for (const [a, b, alpha, col] of def.ringSystem.bands) {
           for (let r = a; r <= b; r += 0.035) {
             const c = hexRgb(col);
             for (let i = 0; i < 90; i++) {
-              const ang = i / 90 * Math.PI * 2;
-              sprite(Math.cos(ang) * r * R, Math.sin(ang) * r * R, 0, 0, 0.022, 4, c[0], c[1], c[2], alpha * 0.55);
+              const q = ringPoint(def, i / 90 * Math.PI * 2);
+              if (q.z > 0 === front) sprite(q.x * r * R, q.y * r * R, 0, 0, 0.022, 4, c[0], c[1], c[2], alpha * 0.55);
             }
           }
         }
         flushSprites(view, false, size, size);
-      }
+      };
+      ring(false);
       if (def.atmosphere) halo(view, 0, 0, R, def.atmosphere.thickness, hexRgb(def.atmosphere.color), def.atmosphere.density, size, size);
       const { verts: v, indices: n } = ballMesh(R, def.temp);
       drawPlanetProgram(view, size, size);
@@ -925,9 +932,11 @@
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.bindVertexArray(mesh.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-      gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, v * 7), gl.STREAM_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, meshData.subarray(0, v * 8), gl.STREAM_DRAW);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData.subarray(0, n), gl.STREAM_DRAW);
       gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, 0);
+
+      ring(true);
 
       const pix = new Uint8Array(size * size * 4);
       gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pix);
@@ -948,7 +957,7 @@
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && surfaces.has(type) && (type !== 'earth' || surfaces.has('clouds')),
+      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && surfaces.has(BODIES[type].look || type) && (type !== 'earth' || surfaces.has('clouds')),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }
     };
   }

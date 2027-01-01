@@ -77,7 +77,7 @@ sup, sub { font-size: .68em; line-height: 0; }
 .two { grid-template-columns: 1fr 1fr; }
 .nav { grid-template-columns: repeat(3, 1fr); }
 .link { display: grid; place-items: center; font-weight: 700; }
-.slide { display: grid; grid-template-columns: max-content minmax(0, 1fr) 88px; align-items: center; gap: 10px; }
+.slide { display: grid; grid-template-columns: max-content minmax(0, 1fr) 106px; align-items: center; gap: 10px; }
 .slide label { font-weight: 700; white-space: nowrap; width: 108px; }
 .slide .measure { text-align: right; }
 .seg { display: flex; }
@@ -139,6 +139,7 @@ select { width: 100%; border: var(--thin); border-radius: 0; background: var(--p
 .fate { display: flex; height: 26px; border: var(--thin); margin: 6px 0; }
 .fate i { display: block; }
 #fMerged { background: var(--measure); }
+#fFalling { background: repeating-linear-gradient(0deg, var(--measure) 0 2px, var(--paper) 2px 6px); }
 #fOrbit { background: repeating-linear-gradient(-45deg, var(--measure) 0 4px, var(--paper) 4px 8px); }
 .worlds button { display: flex; justify-content: space-between; width: 100%; border: 0; border-bottom: 1px solid #c9c9ce; padding: 7px 2px; text-align: left; }
 .worlds button[aria-pressed=true] { background: none; color: inherit; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
@@ -160,7 +161,8 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     <div class="corner" id="ground">
       <p id="gTitle"></p>
       <canvas id="sky" width="700" height="360"></canvas>
-      <div><span id="gWhat">Width across the sky</span><b class="measure" id="gFill"></b></div>
+      <div><span>Width across the sky</span><b class="measure" id="gFill"></b></div>
+      <div><span>Your weight</span><b class="measure" id="gWeight"></b></div>
     </div>
     <div class="corner" id="speed"><small id="speedWhat">Fastest closing speed</small><b id="speedNow">0.0 km/s</b></div>
     <div id="loading">Inking the page…</div>
@@ -201,7 +203,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
         <input type="range" id="sElastic" min="0.05" max="0.95" step="0.05" value="0.12"><p class="quiet">Low turns motion into heat, like real rock. High is billiards.</p></div>
       <h3>The set-up</h3>
       <div class="field"><div class="top"><label for="sDist">Starting distance</label><span class="measure" id="vDist"></span></div><input type="range" id="sDist" min="3" max="14" step="0.2"></div>
-      <div class="field"><div class="top"><label for="sStagger">Third world arrives late by</label><span class="measure" id="vStagger"></span></div><input type="range" id="sStagger" min="0" max="14" step="0.5"></div>
+      <div class="field"><div class="top"><label for="sStagger">Third world starts farther out by</label><span class="measure" id="vStagger"></span></div><input type="range" id="sStagger" min="0" max="14" step="0.5"></div>
       <h3>At the moment of impact</h3>
       <div class="checks"><button class="check" data-opt="freeze">Stop the action</button><button class="check" data-opt="slowmo">Slow motion</button><button class="check" data-opt="cinema">Move the camera in</button><button class="check" data-opt="shake">Shake</button></div>
       <h3>Show</h3>
@@ -240,11 +242,12 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <canvas id="momentum" width="736" height="400"></canvas>
       <p class="quiet" id="momNote" style="margin-top:6px"></p>
       <h3>Energy</h3>
-      <p>Falling turns gravity into motion. Impact turns motion into heat.</p>
+      <p>As worlds fall, gravity energy drops and motion energy climbs. Impact turns motion into heat.</p>
       <canvas id="energy" width="736" height="330"></canvas>
+      <p class="quiet" style="margin-top:6px">Gravity is counted from zero at the start. Heat is everything made so far, including what went into cracking rock or has glowed away.</p>
       <div id="fate"><h3>Where the matter ends up</h3>
-      <div class="fate" aria-hidden="true"><i id="fMerged"></i><i id="fOrbit"></i></div>
-      <table><tr><td>In one body</td><td class="measure" id="pM"></td></tr><tr><td>In orbit</td><td class="measure" id="pO"></td></tr><tr><td>Gone for good</td><td class="measure" id="pE"></td></tr></table>
+      <div class="fate" aria-hidden="true"><i id="fMerged"></i><i id="fFalling"></i><i id="fOrbit"></i></div>
+      <table><tr><td>In one body</td><td class="measure" id="pM"></td></tr><tr><td>Falling back down</td><td class="measure" id="pF"></td></tr><tr><td>In orbit</td><td class="measure" id="pO"></td></tr><tr><td>Gone for good</td><td class="measure" id="pE"></td></tr></table>
       <p id="fateText" style="margin-top:8px;font-weight:700"></p></div>
       <h3>Follow a world</h3>
       <div class="worlds" id="worldRows"></div>
@@ -255,19 +258,19 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <h3>The setup</h3>
       <p>In <i>Avengers: Doomsday</i>, cascading incursions put three Earths on a collision course: 616, home of the Avengers; 828, the Fantastic Four’s; and 10005, the X-Men’s. Reed Richards and Victor von Doom build plasma cannons to push the worlds apart. Then Doom sabotages them.</p>
       <h3>What real physics says</h3>
-      <div class="eq"><b>Falling together</b><code>v = √(2G(M₁+M₂) / (R₁+R₂))</code>Two Earths let go from rest still hit at about 11 km/s. Jupiter pulls things in at about 60.</div>
-      <div class="eq"><b>Roche limit</b><code>d ≈ 2.44 R (ρ_big / ρ_small)^⅓</code>Closer than this, tides beat a world’s own gravity. It is why Saturn has rings where a moon might be.</div>
+      <div class="eq"><b>Falling together</b><code>v = √(2G(M₁+M₂) / (R₁+R₂))</code>Two Earths let go from rest, far apart, still hit at about 11 km/s. Jupiter pulls things in at about 60.</div>
+      <div class="eq"><b>Roche limit</b><code>d ≈ 2.44 R (ρ_big / ρ_small)^⅓</code>A moon that orbits closer than this is slowly pulled to pieces by tides. It is why Saturn has rings where a moon might be. A world that only falls past has no time to come apart.</div>
       <div class="eq"><b>Binding energy</b><code>U = ∫ G m(r) dm / r</code>What it takes to pull a world completely apart. Earth: about 2.4×10³² J. Jupiter: about 2.6×10³⁶ J.</div>
-      <div class="eq"><b>Momentum is conserved</b><code>Σ m v = constant</code>Collisions turn motion into heat, but the total of all the arrows never changes.</div>
-      <div class="eq"><b>Shock heating</b><code>ΔT ≈ ½ v² / c</code>Ice turns to vapor at a few km/s. Rock needs roughly 7 to 11.</div>
+      <div class="eq"><b>Momentum is conserved</b><code>Σ m v = constant</code>Collisions turn motion into heat, but mass times velocity, added up over every world, never changes. The arrows in the picture show velocity only.</div>
+      <div class="eq"><b>Shock heating</b><code>ΔT ≈ v² / 8c</code>For two equal worlds meeting at speed v, where c is the heat it takes to warm one kilogram by one degree. Melting and boiling soak up part of it. Ice turns to vapor at a few km/s. Rock needs roughly 7 to 11.</div>
       <div class="eq"><b>Newton’s second law</b><code>a = F / M</code>A cannon that shoves an Earth around barely tickles Jupiter, with 318 times the mass.</div>
       <h3>Try this</h3>
       <p>Set the approach speed to zero and let gravity do all the work.</p>
       <p>Stop the action at impact and compare the energy with the binding energy.</p>
-      <p>Fire a dinosaur-killer at Earth (10⁻⁹ of its binding energy). Then try 1×.</p>
+      <p>Fire a dinosaur-killer at Earth (10⁻⁹ of its binding energy). Then try 1×, and see how much of the planet survives.</p>
       <p>Drop the Moon into Jupiter and look for the scar.</p>
       <h3>How honest is this?</h3>
-      <p>It is a flat, two-dimensional toy made of a few hundred particles per world. Masses, sizes, layers, binding energies and air-loss estimates come from real data and published formulas. Temperatures, vapor and the shapes of fragments are approximations chosen to look right. Crusts are drawn much too thick, black holes are hugely enlarged, and the giants are stiffer than the real thing. Sources are in <a href="RESEARCH.md">RESEARCH.md</a>.</p>
+      <p>It is a flat, two-dimensional toy made of a few hundred particles per world. Masses, sizes, layers, binding energies and air-loss estimates come from real data and published formulas. Temperatures, vapor and the shapes of fragments are approximations chosen to look right. Crusts are drawn much too thick, days pass 2.6 times too fast, black holes are hugely enlarged, and the giants are stiffer than the real thing. Sources are in <a href="RESEARCH.md">RESEARCH.md</a>.</p>
       <h3>Keys</h3>
       <div class="keys">
         <span><kbd>Space</kbd> launch, pause</span><span><kbd>R</kbd> rewind</span><span><kbd>A</kbd> aim by hand</span><span><kbd>F</kbd> stop at impact</span>
@@ -285,7 +288,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   <div><button id="bReset">Rewind</button><button id="bAim">Aim</button></div>
   <div>
     <div class="slide"><label for="sApproach">Launch speed</label><input type="range" id="sApproach" min="0" max="32" step="0.5"><span class="measure" id="vApproach"></span></div>
-    <div class="slide"><label for="sAngle">Off-center by</label><input type="range" id="sAngle" min="0" max="75" step="1"><span class="measure" id="vAngle"></span></div>
+    <div class="slide"><label for="sAngle">Aim wide by</label><input type="range" id="sAngle" min="0" max="75" step="1"><span class="measure" id="vAngle"></span></div>
   </div>
   <div>
     <div class="seg" id="times" role="group" aria-label="Speed of time"><button data-s="0.1">0.1×</button><button data-s="0.35">0.35×</button><button data-s="1">1×</button><button data-s="2.5">2.5×</button></div>
@@ -414,13 +417,13 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       const out = cfg.mode === 'double' && i === 2, b = document.createElement('button');
       b.className = out ? 'out' : '';
       b.setAttribute('aria-pressed', i === slot);
-      b.innerHTML = `<canvas></canvas>${'ABC'[i]}: ${BODIES[s.type].name}<small>${out ? 'sitting out' : cfg.mode === 'staggered' && i === 2 ? 'arrives late' : `Universe ${SLOTS[i].universe}`}</small>`;
-      portrait(b.firstChild, s.type, 168, i);
+      b.innerHTML = `<canvas></canvas>${'ABC'[i]}: ${s.name || BODIES[s.type].name}<small>${out ? 'sitting out' : cfg.mode === 'staggered' && i === 2 ? 'arrives late' : `Universe ${SLOTS[i].universe}`}</small>`;
+      portrait(b.firstChild, s.look || s.type, 168, i);
       b.onclick = () => { slot = i; renderSlots(); };
       $('slots').appendChild(b);
     });
     const s = cfg.slots[slot];
-    for (const b of $('picker').children) b.setAttribute('aria-pressed', b.dataset.type === s.type);
+    for (const b of $('picker').children) b.setAttribute('aria-pressed', b.dataset.type === s.type && !s.name);
     $('massName').textContent = `Mass of world ${'ABC'[slot]}`;
     setSlider($('sMass'), s.massScale);
     $('vMass').textContent = massText(BODIES[s.type].M * s.massScale);
@@ -429,7 +432,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
 
   const LAYER = ['#8b9099', '#e08a55', null, '#a9dcef', '#f8e6c4', '#b7bac6', '#8a8078'];     // flat ink per material
   function drawCutaway(type, massScale) {
-    const def = BODIES[type], c = $('cutaway').getContext('2d'), R = 158, cx = 172, cy = 190;
+    const def = BODIES[type], look = def.look || type, c = $('cutaway').getContext('2d'), R = 158, cx = 172, cy = 190;
     c.clearRect(0, 0, 736, 380);
     const k = R / (def.ringSystem ? 0.43 : 0.8);
     c.drawImage(app.renderer.thumbnail(type, 400), cx - k, cy - k, 2 * k, 2 * k);
@@ -438,7 +441,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     for (let i = layers.length - 1; i >= 0; i--) {
       const r = R * Math.min(1, layers[i].to);
       c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, r, A0, A1); c.closePath();
-      c.fillStyle = LAYER[layers[i].mat] || PLATES[type][0]; c.fill();
+      c.fillStyle = LAYER[layers[i].mat] || PLATES[look][0]; c.fill();
       c.strokeStyle = BLACK; c.lineWidth = i === layers.length - 1 ? 6 : 3.5; c.stroke();
     }
     [...layers].reverse().forEach((l, i) => {
@@ -457,7 +460,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       lines.forEach((t, n) => c.fillText(t, 396, ly - 12 + n * 31));
       c.font = `500 26px ${FONT}`;
       const km = (Math.min(1, l.to) - inner) * def.radiusKm * Math.cbrt(massScale);
-      c.fillText(`about ${formatKm(km)} thick`, 396, ly - 12 + lines.length * 31);
+      c.fillText(idx ? `about ${formatKm(km)} thick` : `${formatKm(km)} to its edge`, 396, ly - 12 + lines.length * 31);
     });
     $('insideTitle').textContent = `Inside ${def.name}`;
     const facts = [['Mass', `${formatSci(def.massKg * massScale)} kg`], ['Radius', `${Math.round(def.radiusKm * Math.cbrt(massScale)).toLocaleString()} km`],
@@ -490,11 +493,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   /* ---------- launch and rules ---------- */
   const SET = [
     ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`], ['sAngle', 'angle', 'vAngle', v => `${v}°`],
-    ['sStagger', 'stagger', 'vStagger', v => v ? `${v.toFixed(1)} radii` : 'on time'], ['sDist', 'dist', 'vDist', v => `${v.toFixed(1)} radii`]
+    ['sStagger', 'stagger', 'vStagger', v => v ? `${(v * Math.max(1, sim.scale * 0.8)).toFixed(1)} Earth radii` : 'nothing'], ['sDist', 'dist', 'vDist', () => `${state.gap.toFixed(1)} Earth radii`]
   ];
   const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = f(cfg[key]); });
   SET.forEach(([id, key, out, f]) => {
-    $(id).oninput = e => { cfg[key] = +e.target.value; $(out).textContent = f(cfg[key]); app.updateForecast(); };
+    $(id).oninput = e => { cfg[key] = +e.target.value; app.updateForecast(); $(out).textContent = f(cfg[key]); };
     $(id).onchange = () => { cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
   });
   $('sGravity').oninput = e => { sim.settings.gravity = +e.target.value; $('vGravity').textContent = `${(+e.target.value).toFixed(2)}×`; app.updateForecast(); };
@@ -562,7 +565,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   $('bReset').onclick = () => { leaveCover(); app.reset(); };
   $('bAim').onclick = () => { leaveCover(); app.aimMode(); };
   const syncPlay = () => { $('bPlay').textContent = state.running ? 'Pause' : !onCover && sim.time > 0 ? 'Go on' : 'Launch'; };
-  app.on('running', run => { if (run) $('stopped').classList.remove('on'); syncPlay(); });
+  app.on('running', run => { if (run) { $('stopped').classList.remove('on'); stoppedBy = null; } syncPlay(); });
   const syncSound = () => { $('bSound').textContent = audio.enabled ? 'Sound on' : 'Sound off'; $('bSound').setAttribute('aria-pressed', audio.enabled); };
   const sound = () => { audio.toggle(); syncSound(); };
   $('bSound').onclick = sound;
@@ -615,7 +618,8 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     storyTimer = setTimeout(() => $('story').classList.remove('show'), seconds * 1000);
   }
   app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });
-  app.on('freeze', () => { $('story').classList.remove('show'); $('stopped').classList.add('on'); openPane('physics'); $('p-physics').scrollTop = 0; });
+  let stoppedBy = null;                    // a weapon hit has its own numbers
+  app.on('freeze', info => { stoppedBy = info.title === 'WEAPON IMPACT' ? info : null; $('story').classList.remove('show'); $('stopped').classList.add('on'); openPane('physics'); $('p-physics').scrollTop = 0; });
   $('bResume').onclick = () => app.resumeSlow();
 
   /* ---------- the cover: a real collision, stopped at its best moment ---------- */
@@ -653,7 +657,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     renderSlots(); syncSliders(); renderBomb(); renderWeapon(); syncCam(); syncPlay();
     all('.scene').forEach(b => b.setAttribute('aria-pressed', !onCover && b.dataset.id === cfg.preset));
     all('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === cfg.mode));
-    history = []; lastSimTime = -1;
+    history = []; lastSimTime = -1; stoppedBy = null;
     $('stopped').classList.remove('on');
     $('worldRows').innerHTML = '';
     for (const b of sim.bodies) {
@@ -694,15 +698,15 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     return out;
   }
 
-  const OUTCOME = { MERGER: 'They merge', SHATTER: 'They shatter', SWALLOWED: 'One swallows the other' };
   function drawPhysics() {
     const f = state.forecast, hit = sim.impact;
-    $('impactTitle').textContent = hit ? 'The first impact' : 'What will happen: A meets B';
-    const rows = hit ? [
-      ['Speed', `${hit.vKms.toFixed(1)} km/s`], ['Compared with escape speed', `${hit.vOverVesc.toFixed(2)}×`], ['Off head-on by', `${Math.round(Math.asin(Math.min(1, hit.impact)) * 180 / Math.PI)}°`],
-      ['Energy', `${formatSci(hit.energyJ)} J`], [`To take ${hit.small.def.name} apart you need`, `${formatSci(hit.energyJ / hit.bindingRatio)} J`], ['So this is', `${times(hit.bindingRatio)} enough`]
-    ] : f ? [['Speed at impact', `${f.vImp.toFixed(1)} km/s`], ['Energy', `${formatSci(f.energyJ)} J`], [`Needed to take ${f.small.name} apart`, `${formatSci(f.energyJ / f.ratio)} J`], ['So this is', `${times(f.ratio)} enough`]] : [];
-    $('impactText').textContent = hit ? '' : f ? `${OUTCOME[f.outcome] ? OUTCOME[f.outcome] + '. ' : sentence(f.outcome) + '. '}${f.detail}` : '';
+    const letterOf = b => 'ABC'[b.slot] || b.name, said = app.forecastText(hit || f);
+    $('impactTitle').textContent = stoppedBy ? 'The weapon hit' : hit ? 'The first impact' : f && f.a ? `What will happen: ${letterOf(f.a)} meets ${letterOf(f.b)}` : 'What will happen';
+    const rows = stoppedBy ? stoppedBy.rows : hit ? [
+      ['Speed', `${hit.vKms.toFixed(1)} km/s`], ...(sim.settings.gravity > 0 ? [['Compared with escape speed', `${hit.vOverVesc.toFixed(2)}×`]] : []), ['Off head-on by', `${Math.round(Math.asin(Math.min(1, hit.impact)) * 180 / Math.PI)}°`],
+      ['Energy', `${formatSci(hit.energyJ)} J`], [`To take ${hit.small.def.name} apart you need`, `${formatSci(hit.energyJ / hit.bindingRatio)} J`], ['The impact carries', `${times(hit.bindingRatio)} that`]
+    ] : f && f.vImp ? [['Speed at impact', `${f.vImp.toFixed(1)} km/s`], ['Off head-on by', `${Math.round(Math.asin(f.impact) * 180 / Math.PI)}°`], ['Energy', `${formatSci(f.energyJ)} J`], [`Needed to take ${f.small.name} apart`, `${formatSci(f.energyJ / f.ratio)} J`], ['The impact carries', `${times(f.ratio)} that`]] : [];
+    $('impactText').textContent = stoppedBy || !said.title ? '' : `${said.title}. ${said.detail}${rows.length ? ' Much of the energy turns into heat, so it takes several times the binding energy to scatter a world.' : ''}`;
     $('impactTable').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td class="measure">${rich(b)}</td></tr>`).join('');
 
     const r = app.readouts();
@@ -710,11 +714,9 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     drawEnergy();
     $('fate').hidden = !(hit && sim.time - hitTime > 1.5);
     const m = sim.fate();
-    $('fMerged').style.width = `${m.merged}%`; $('fOrbit').style.width = `${m.orbit}%`;
-    $('pM').textContent = `${m.merged}%`; $('pO').textContent = `${m.orbit}%`; $('pE').textContent = `${m.escaped}%`;
-    $('fateText').textContent = sim.bodies.some(b => b.absorbed) ? 'A giant has eaten a world.' : m.escaped >= 65 ? 'Most of it is scattered into space.' :
-      m.merged >= 52 && m.orbit >= 15 ? 'One new world, with a ring of debris.' : m.merged >= 60 ? 'They are becoming one world.' :
-      m.orbit >= 38 ? 'A disk like the one that made our Moon.' : 'Wreckage in several pieces.';
+    $('fMerged').style.width = `${m.merged}%`; $('fFalling').style.width = `${m.falling}%`; $('fOrbit').style.width = `${m.orbit}%`;
+    $('pM').textContent = `${m.merged}%`; $('pF').textContent = `${m.falling}%`; $('pO').textContent = `${m.orbit}%`; $('pE').textContent = `${m.escaped}%`;
+    $('fateText').textContent = app.fateText(m);
     [...$('worldRows').children].forEach((row, i) => {
       const b = sim.bodies[i];
       if (!b) return;
@@ -761,9 +763,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const c = $('energy').getContext('2d'), W = 736, H = 330, R = W - 176;
     c.clearRect(0, 0, W, H);
     if (!history.length) return;
-    let max = 1;
-    for (const p of history) max = Math.max(max, p.ke, p.pe, p.q);
-    const y = v => H - 22 - v / (max * 1.05) * (H - 48), last = history[history.length - 1];
+    let max = 1, min = 0;                  // gravity energy falls below the zero it started from
+    for (const p of history) { max = Math.max(max, p.ke, p.pe, p.q); min = Math.min(min, p.pe); }
+    const y = v => H - 22 - (v - min) / ((max - min) * 1.05) * (H - 48), last = history[history.length - 1];
+    c.strokeStyle = BLACK; c.lineWidth = 2; c.beginPath(); c.moveTo(14, y(0)); c.lineTo(R, y(0)); c.stroke();
+    c.fillStyle = BLACK; c.font = `600 22px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('0', 16, y(0) - 3);
     c.strokeStyle = MAGENTA; c.lineJoin = 'round';
     const labels = [];
     for (const [key, name, width, dash] of [['pe', 'Gravity', 4, [3, 9]], ['ke', 'Motion', 5, [18, 10]], ['q', 'Heat', 9, []]]) {
@@ -778,7 +782,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     c.textAlign = 'left'; c.textBaseline = 'middle';
     for (const l of labels) {
       c.fillStyle = BLACK; c.font = `700 25px ${FONT}`; c.fillText(l.name, R + 16, l.at - 13);
-      c.fillStyle = MAGENTA; letter(c, `${formatSci(l.v, 1)} J`, R + 16, l.at + 15, 800, 25);
+      c.fillStyle = MAGENTA; letter(c, `${l.v < 0 ? '−' : ''}${formatSci(Math.abs(l.v), 1)} J`, R + 16, l.at + 15, 800, 25);
     }
   }
 
@@ -797,6 +801,18 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       widest = Math.max(widest, angle); seen.push({ o, d, angle });
     }
     // it cuts in while something looms, and stays for a moment after the blow
+    // What a scale would say there: this world's pull, less the tide raised by the others overhead
+    const near = seen.slice().sort((p, q) => q.angle - p.angle)[0];
+    let weight = 1;
+    if (near) {
+      const nx = (near.o.cx - me.cx) / (near.d + me.R), ny = (near.o.cy - me.cy) / (near.d + me.R), g = me.M / (me.R * me.R);
+      for (const { o } of seen) {
+        const pull = (x, y) => { const r = Math.max(o.R, Math.hypot(x, y)); return o.M * (x * nx + y * ny) / (r * r * r); };
+        const dx = o.cx - me.cx, dy = o.cy - me.cy;
+        weight -= (pull(dx - nx * me.R, dy - ny * me.R) - pull(dx, dy)) / g;
+      }
+      weight = Math.max(0, weight) * sim.settings.gravity;
+    }
     const looming = state.running && !sim.impacted && widest > 24;
     if (looming) groundUntil = state.time + 2.6;
     const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && !pane;
@@ -813,7 +829,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
         const x = seen.length === 1 ? W / 2 : W * (0.27 + i * 0.46), disc = Math.max(8, t.angle / 115 * W * 0.62), size = disc * 2 / (BODIES[t.o.type].ringSystem ? 0.43 : 0.8);
         c.drawImage(app.renderer.thumbnail(t.o.type, 400, t.o.id), x - size / 2, H * 0.42 - size / 2, size, size);
       });
-      const lift = Math.max(0, (widest - 48) / 20);      // things start to float as the pull overhead grows
+      const lift = Math.max(0, 1.4 - weight * 9);        // loose things float only when almost nothing holds them down
       if (lift > 0) for (const m of motes) { m.y -= m.v * lift * 4; if (m.y < 0) m.y = H - 30; c.fillStyle = '#fff'; c.fillRect(m.x, m.y, m.s, m.s); c.strokeStyle = BLACK; c.lineWidth = 2; c.strokeRect(m.x, m.y, m.s, m.s); }
     }
     c.fillStyle = BLACK;
@@ -831,6 +847,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       c.lineTo(W, H); c.fill();
     }
     $('gTitle').textContent = def.key === 'earth' ? 'Meanwhile, in Manhattan…' : def.kind === 'rocky' ? `Meanwhile, on ${def.name}…` : `Meanwhile, above the clouds of ${def.name}…`;
+    $('gWeight').textContent = gone ? 'no longer matters' : `${Math.round(weight * 100)}% of normal`;
     $('gFill').textContent = gone ? 'all of it' : `${Math.min(180, widest).toFixed(0)}°`;
   }
 

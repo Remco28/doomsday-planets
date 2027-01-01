@@ -27,6 +27,9 @@ Planets add at most three flat inks of their own.
 - **Comic ink, honest physics.** The shapes may be stylized; what happens may not be made up:
   - Color follows temperature: white only for the first hottest moments, then yellow, red and dark crust. Melted rock is never white or blue.
   - A big hit sears the whole surface. Oceans and clouds give way to brown crust, spreading from the wound.
+  - Burned surfaces stay burned. A world that cools goes dark; seas, forests and clouds do not come back.
+  - Bands and storms always run around a giant's spin axis, and rings lie around its equator, passing behind and in front. A hit may tip the axis; the picture never rolls like a wheel.
+  - Gas torn off a giant is a wisp, never a ball.
   - Loose rock is gray or brown. White billows are for ice worlds only.
   - Escaping air is a few thin pale streaks. An atmosphere is thinner than an eggshell at this scale.
   - No shock rings in empty space: there is nothing for them to travel through.
@@ -37,6 +40,7 @@ Planets add at most three flat inks of their own.
 ### Layout
 - The picture fills the page inside a white gutter. One control strip runs below it.
 - One drawer opens at a time. Physics panels appear at a freeze or on request.
+- Words must match what happens. Captions, forecast and results come from the same outcome, and nothing is called "in orbit" if it is falling back.
 - Square corners, black rules. No floating cards, glass, gradients, shadows, pills or emoji.
 
 ### Type

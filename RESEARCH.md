@@ -30,7 +30,7 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 | Venus | iron core to 51% · mantle · crust | Weak: the core size has a large uncertainty |
 | Earth | iron-nickel core to 55% · mantle · crust and oceans | Excellent (seismology) |
 | Moon | tiny iron core to 19% · mantle · anorthosite crust | Fair |
-| Mars | liquid iron-sulfur core to 54% · mantle · crust | Good (InSight seismometer) |
+| Mars | liquid iron-sulfur core to 49% · mantle · crust | Good (InSight seismometer). Two 2023 studies found a molten rock layer around the core, so the core is smaller than first thought (54%) |
 | Jupiter | fuzzy heavy-element core to 40% · metallic hydrogen to 80% · H₂ + He | Core is debated |
 | Saturn | diffuse rock and ice core to 45% · metallic hydrogen to 60% · H₂ + He | Ring seismology suggests a wide, diffuse core |
 | Uranus | rock to 20% · water/ammonia/methane ice to 75% · H₂ + He + CH₄ | Very uncertain: many mixes fit the data |
@@ -38,7 +38,7 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 
 - Mercury: [Hauck et al. 2013, internal structure from MESSENGER](https://doi.org/10.1002/jgre.20091)
 - Venus: [Margot et al. 2021, spin state and moment of inertia](https://www.nature.com/articles/s41550-021-01339-7)
-- Mars: [Stähler et al. 2021, InSight detection of the core](https://doi.org/10.1126/science.abi7730)
+- Mars: [Stähler et al. 2021, InSight detection of the core](https://doi.org/10.1126/science.abi7730), then [Samuel et al. 2023](https://doi.org/10.1038/s41586-023-06601-8) and [Khan et al. 2023](https://doi.org/10.1038/s41586-023-06586-4) on the molten layer above it
 - Jupiter and Saturn: [fuzzy cores](https://arxiv.org/html/2403.11657v1), [Mankovich & Fuller 2021](https://arxiv.org/abs/2104.13385)
 - Uranus and Neptune: [Morf & Helled](https://arxiv.org/pdf/2510.00175), [interior models](https://arxiv.org/pdf/2205.04100)
 - [Gravitational binding energy](https://en.wikipedia.org/wiki/Gravitational_binding_energy)
@@ -63,18 +63,32 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 ## Formulas in use
 
 - **Gravity:** Newtonian, between all particles. The G slider multiplies it.
-- **Collision speed:** *v² = v_approach² + v_escape²*.
+- **Collision speed:** the forecast lets the worlds fall as points from where they start until two of them touch, so it knows that a short fall gains less speed than one from far away (*v² = v_far² + v_escape²* is the far-away limit). Against the full simulation its speed is usually within 3% and at worst about 10% off.
+- **Forecast outcome** (merge, hit and run, torn apart, shatter, swallowed): limits set by eye on 288 runs of this simulation, using speed over escape speed, how far off head-on the hit is, and the mass ratio. They describe this toy. The head-on limit for two Earths lands close to Leinhardt & Stewart's published scaling. A glancing hit near the edge can go either way, and three worlds meeting at once is a rough guess.
+- **Energy graph:** gravity energy starts at zero and goes down as worlds fall. Heat is every bit of motion lost to friction, plus what weapons add as heat.
 - **Roche distance:** *d ≈ 2.44 R (ρ_big / ρ_small)^⅓*.
-- **Weapons:** impactor mass from *E = ½mv²* at 20 km/s (rock of 3,000 kg/m³); antimatter mass from *E = 2mc²*; black-hole horizon *r = 2GM/c²*. The dinosaur-killer yardstick is 3×10²³ J.
+- **Weapons:** impactor mass from *E = ½mv²* (rock of 3,000 kg/m³). It flies at 20 km/s, or at the target's escape speed, or as fast as it takes to keep the rock under 1% of the target's mass, whichever is highest; antimatter mass from *E = 2mc²*; black-hole horizon *r = 2GM/c²*. The dinosaur-killer yardstick is 3×10²³ J.
 - **Momentum:** every internal force is equal and opposite, so the total stays put. Cannons, weapons and new worlds bring momentum in from outside; the panel subtracts what they added.
 
 ## Where it bends the truth
 
-- It is **two-dimensional**, with a few hundred to a thousand particles per world. Research simulations are 3D with millions.
+- It is **two-dimensional**, with about 60 to 330 particles per world on the desktop page and 40 to 170 on the phone page. Research simulations are 3D with millions.
 - Temperatures are indicative. Hot matter is given extra heat capacity to stand in for melting, vaporization and ionization.
 - Crusts are drawn far thicker than real ones so you can see them.
 - Small worlds break apart more easily than they would in a proper hydrodynamic model.
-- Rotation and angular momentum are not tracked faithfully.
+- The energy graph does not add up exactly. Steps in time are kept large so the game runs smoothly, and hot vapor pushes harder without paying for it in heat. In most scenes motion, gravity and heat add up to within a tenth of the heat made. The gap reaches about a fifth to a quarter in the ice giant scene and in the small, fast rocky crashes, and more in the Jupiter scene, where the moons' energy is tiny beside Jupiter's own.
+- Antimatter's full *2mc²* goes into the planet. In reality a good part of it would leave as neutrinos.
+- **Spin:** worlds turn at their real rates relative to each other, sped up 2.6 times on screen. Each world's tilt is real, but collisions happen in a flat plane, so a hit can only add spin around the line of sight. A giant's poles then swing toward that line.
 - A black hole's capture zone is enormously exaggerated: one Earth mass has a real horizon of about 9 mm.
 - The plasma cannons are fiction.
 - Cooling is hugely sped up.
+
+## The story scenes
+
+These are set up to show a real idea, and tuned until the simulation does it.
+
+- **Birth of the Moon.** A Theia of 1.6 Mars masses clips an Earth that already spins in about five hours. Most of the rubble falls back, and about 3 to 7% is still in orbit at the end. The real Moon is 1.2% of Earth's mass.
+- **Who tipped Uranus?** Uranus starts upright, without rings. The hit by a world of three Earth masses swings its pole nearly toward you. The real planet is tipped by 98 degrees. The exact angle here is a product of the flat plane.
+- **Mercury's lost mantle.** A young Mercury of 2.25 times today's mass and about 28% iron is hit head-on. What is left is about 40 to 50% iron. The real Mercury is about 70% iron, so the toy shows the direction, not the full result.
+- **Jupiter takes a hit.** The two bodies are as big as the Moon so that you can see them. The pieces of Shoemaker-Levy 9 were only about a kilometer wide.
+- **Slingshot.** Three Earths pass without touching, and their paths turn by about 80 degrees.

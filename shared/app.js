@@ -145,11 +145,15 @@
      * antimatter     = log10 of (energy / target binding energy)
      * blackhole      = log10 of mass in Earth masses */
     const WEAPONS = {
-      impactor:   { name: 'Kinetic impactor', icon: '☄', min: -9, max: 0.7, step: 0.1, speed: 20 },
-      antimatter: { name: 'Antimatter charge', icon: '⚛', min: -6, max: 0.7, step: 0.1, speed: 0 },
+      impactor:   { name: 'Kinetic impactor', icon: '☄', min: -9, max: 0.7, step: 0.1 },
+      antimatter: { name: 'Antimatter charge', icon: '⚛', min: -6, max: 0.7, step: 0.1 },
       blackhole:  { name: 'Rogue mini black hole', icon: '●', min: -2, max: 2, step: 0.1, speed: 30 }
     };
     const bindingOf = b => b.def.bindingJ * Math.pow(b.massScale, 5 / 3);
+    // A rock comes in at 20 km/s, or at the pull of the planet if that is stronger. Past 1% of the
+    // planet's mass it gets faster instead of bigger, or "a rock" would outweigh its target. In km/s.
+    const rockSpeed = (E, M, esc) => Math.max(20, esc, Math.sqrt(2 * E / (0.01 * M * U.M_EARTH_KG)) / 1000);
+    const shotSpeed = (type, E, b) => type === 'impactor' ? rockSpeed(E, b ? b.startM : 1, (b ? b.def.escKms * Math.cbrt(b.massScale) : 11.2)) : 0;
 
     function weaponReadout(type, target) {
       const p = state.weapon.power[type];
@@ -168,14 +172,14 @@
       const effect = ratio < 1e-6 ? 'A flash and a crater. Invisible from space.' :
         ratio < 0.01 ? 'A huge crater and a spray of molten rock.' :
         ratio < 0.2 ? 'A wound the size of a continent.' :
-        ratio < 0.9 ? 'Tears off a big chunk of the world.' : 'More than enough to pull it apart.';
+        ratio < 0.9 ? 'Tears off a big chunk of the world.' : ratio < 3 ? 'Enough to pull it apart if none were lost as heat. Plenty will be.' : 'Enough to pull it apart even after the waste.';
       const chicx = E / U.CHICXULUB_J;
       const lines = [];
       if (type === 'impactor') {
-        const v = WEAPONS.impactor.speed * 1000;
+        const v = shotSpeed(type, E, b) * 1000;
         const m = 2 * E / (v * v);
         const d = Math.cbrt(6 * m / (Math.PI * 3000)) / 1000;
-        lines.push(`A rock ${d < 100 ? d.toFixed(0) : Lab.data.formatNum(d)} km wide at 20 km/s`);
+        lines.push(`A rock ${d < 100 ? d.toFixed(0) : Lab.data.formatNum(d)} km wide at ${Math.round(v / 1000)} km/s`);
       } else {
         lines.push(`${formatSci(E / (2 * U.C * U.C))} kg of antimatter (E = 2mc²)`);
       }
@@ -243,7 +247,7 @@
         }
         if (sh.t < sh.dur) continue;
         fx.shots.splice(i, 1);
-        const r = sim.strike({ bodyId: sh.body, x: sh.tx, y: sh.ty, dx: sh.dx, dy: sh.dy, energyJ: sh.energyJ, speed: WEAPONS[sh.kind].speed });
+        const r = sim.strike({ bodyId: sh.body, x: sh.tx, y: sh.ty, dx: sh.dx, dy: sh.dy, energyJ: sh.energyJ, speed: shotSpeed(sh.kind, sh.energyJ, b) });
         if (r) strikeFx(sh, r);
       }
     }
@@ -272,8 +276,8 @@
       else audio.play(k > 0.55 ? HUGE : k > 0.2 ? 'rock-mid-1' : SMALL, { gain: 0.5 + 0.5 * k, pan });
       if (k > 0.3) audio.play('crack-1', { delay: 0.12, gain: 0.6, pan });
       if (k > 0.45) audio.play('rubble', { delay: 1.1, gain: 0.5 });
-      const word = rubble ? `DIRECT HIT ON DEBRIS FROM ${b.name.toUpperCase()}` : r.ratio >= 0.9 ? `${b.name.toUpperCase()} IS TORN APART` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
-      emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
+      const word = rubble ? `DIRECT HIT ON DEBRIS FROM ${b.name.toUpperCase()}` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
+      emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy${r.ratio >= 0.9 ? '. Much of that turns into heat, so it may still hold together.' : ''}`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
       if (opts.cinema && k > 0.3) { state.cine = state.cineDur = 2.2; state.cineFocus = { x: sh.tx, y: sh.ty }; }
       if (opts.freeze && k > 0.15) freeze({ title: 'WEAPON IMPACT', rows: [['Energy', `${formatSci(r.energyJ)} J`], ['Target binding energy', `${formatSci(r.binding)} J`], ['Ratio', `${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}×`]] });
     }
@@ -285,18 +289,18 @@
     }
     function seedRingsFor(b) {
       const rs = b.def.ringSystem;
-      if (!rs) return;
+      if (!rs || b.noRings) return;
       const total = Math.round(rs.count * (options.detail && options.detail < 1 ? 0.5 : 1));
       const weight = rs.bands.reduce((a, [lo, hi, al]) => a + (hi - lo) * al, 0);
       for (const [lo, hi, alpha, col] of rs.bands) {
         const n = Math.round(total * (hi - lo) * alpha / weight);
         for (let i = 0; i < n; i++) {
           const r = rand(lo, hi) * b.R, a = rand(0, Math.PI * 2);
-          const v = Math.sqrt(Math.max(0, sim.settings.gravity) * b.M / r);
+          const v = Math.sqrt(Math.max(0, sim.settings.gravity) * b.M / r), q = Lab.gl.ringPoint(b, a);
           const shade = rand(0.75, 1.1);
           fx.rings.push({
-            x: b.cx + Math.cos(a) * r, y: b.cy + Math.sin(a) * r,
-            vx: b.vx - Math.sin(a) * v, vy: b.vy + Math.cos(a) * v,
+            of: b.id, x: b.cx + q.x * r, y: b.cy + q.y * r, z: q.z * r,
+            vx: b.vx + q.vx * v, vy: b.vy + q.vy * v, vz: q.vz * v,
             r: col[0] / 255 * shade, g: col[1] / 255 * shade, b: col[2] / 255 * shade,
             a: alpha * rand(0.35, 0.8), size: b.R * rand(0.005, 0.012)
           });
@@ -315,24 +319,55 @@
         let dead = false;
         for (let k = 0; k < steps && !dead; k++) {
           for (const [x, y, gm, r2body] of wells) {
-            const dx = x - p.x, dy = y - p.y, r2 = dx * dx + dy * dy;
+            const dx = x - p.x, dy = y - p.y, r2 = dx * dx + dy * dy + p.z * p.z;
             if (r2 < r2body * 0.96) { dead = true; break; }
             const inv = gm / (r2 * Math.sqrt(r2));
-            p.vx += dx * inv * h; p.vy += dy * inv * h;
+            p.vx += dx * inv * h; p.vy += dy * inv * h; p.vz -= p.z * inv * h;
           }
-          p.x += p.vx * h; p.y += p.vy * h;
+          p.x += p.vx * h; p.y += p.vy * h; p.z += p.vz * h;
         }
         if (dead) fx.rings.splice(i, 1);
       }
     }
 
     function updateForecast() {
-      const active = (cfg.mode === 'double' ? [0, 1] : [0, 1, 2]).map(i => {
-        const s = cfg.slots[i], d = BODIES[s.type];
-        return { name: d.name, kind: d.kind, M: d.M * s.massScale, R: d.R * Math.cbrt(s.massScale), bindingJ: d.bindingJ * Math.pow(s.massScale, 5 / 3), def: d };
-      });
-      const pair = cfg.mode === 'double' || cfg.mode === 'staggered' ? [active[0], active[1]] : [active[0], active[1]];
-      state.forecast = Lab.sim.forecast(pair[0], pair[1], cfg.approach, cfg.angle, sim.settings.gravity);
+      // under way: from where the worlds are now. Before launch: from where the sliders would put them
+      const G = sim.settings.gravity, moving = sim.time > 0 && !sim.impacted;
+      const list = moving ? sim.bodies.filter(b => !b.destroyed && !b.absorbed).map(b => Object.assign(Object.create(b), { bindingJ: bindingOf(b) })) : Lab.sim.place(cfg, G);
+      state.gap = Math.hypot(list[0].cx - (list[1] || list[0]).cx, list[0].cy - (list[1] || list[0]).cy);
+      state.forecast = Lab.sim.forecast(list, G, moving ? sim.holes : []);
+    }
+
+    /* Plain words for a collision, used by the forecast, the captions and both pages */
+    const OUTCOMES = {
+      MISS: ['They miss', 'Nothing touches, but their gravity bends both paths.'],
+      SWALLOWED: ['One swallows the other', 'It plunges in and is vaporized. There is nothing solid to hit.'],
+      'HIT AND RUN': ['They hit and run', 'A glancing blow. Both are scarred, and both fly on.'],
+      'TORN APART': ['The small one is torn apart', 'The bigger world survives the blow. The smaller one does not.'],
+      SHATTER: ['They shatter', 'Too fast for gravity to gather the pieces back in.'],
+      MERGER: ['They merge', 'Too slow to escape each other, so they end up as one world.']
+    };
+    function forecastText(f = state.forecast) {
+      if (!f) return { title: '', detail: '' };
+      let [title, detail] = OUTCOMES[f.outcome];
+      if (f.outcome === 'SHATTER' && sim.settings.gravity === 0) detail = 'With gravity off, nothing gathers the pieces back in.';
+      if (f.outcome === 'MISS' && isFinite(f.gap)) detail = `The closest pass leaves a gap of ${Math.round(f.gap * U.R_EARTH_KM / 100) * 100 >= 1000 ? Lab.data.formatNum(f.gap * U.R_EARTH_KM) : Math.round(f.gap * U.R_EARTH_KM)} km.`;
+      if (f.outcome === 'MERGER' && f.impact > 0.7) detail = 'A glancing first touch. Then gravity pulls them back together.';
+      if (f.together) detail += ' The third world arrives almost at the same moment, so this is a rough guess.';
+      return { title, detail };
+    }
+    // where the rubble ends up, in a sentence
+    function fateText(f = sim.fate()) {
+      if (!sim.impacted) return '';
+      const late = f.waiting.length ? ` Nothing has touched ${f.waiting.map(b => b.name).join(' or ')} yet.` : '';
+      const say = sim.bodies.some(b => b.absorbed) ? 'A giant has eaten a world.'
+        : f.apart && f.apart.gone ? `They hit and flew apart. ${f.apart.body.name} is not coming back.`
+        : f.apart ? `${f.apart.body.name} came loose, but it is moving too slowly to escape.`
+        : f.escaped >= 50 ? 'Most of it is scattered into space.'
+        : f.falling >= 20 ? 'Much of the rubble is on its way back down.'
+        : f.merged >= 60 && f.orbit >= 2 ? 'One world, with rubble in orbit. That is how a moon can start.'
+        : f.merged >= 60 ? 'They have become one world.' : 'Wreckage in several pieces.';
+      return say + late;
     }
 
     function fit(instant) {
@@ -377,10 +412,16 @@
       emit('ui');
     }
 
+    // a story's special worlds (a young Mercury, a spinning young Earth) stay in that story
+    const plain = s => (s.name || s.spin || s.day || BODIES[s.type].look ? { type: BODIES[s.type].look || s.type, massScale: 1 } : s);
+    let own = null, told = [];                // the worlds you had picked before a story brought its own
     function loadPreset(id, launch = true) {
       const p = PRESETS.find(q => q.id === id) || PRESETS[0];
       Object.assign(cfg, { preset: p.id, mode: p.mode, approach: p.approach, angle: p.angle, stagger: p.stagger, dist: p.dist, aims: [null, null, null] });
-      if (p.bodies) cfg.slots = [0, 1, 2].map(i => ({ type: p.bodies[i] || cfg.slots[i].type, massScale: (p.masses && p.masses[i]) || 1 }));
+      if (p.bodies && !own) own = cfg.slots;
+      else if (!p.bodies && own) { if (cfg.slots.every((s, i) => s === told[i])) cfg.slots = own; own = null; }
+      if (p.bodies) cfg.slots = told = [0, 1, 2].map(i => ({ type: p.bodies[i] || plain(cfg.slots[i]).type, massScale: (p.masses && p.masses[i]) || 1, ...(p.extra && p.extra[i]) }));
+      else cfg.slots = cfg.slots.map(plain);
       build(launch);
       emit('banner', { title: p.name.toUpperCase(), sub: p.desc, tone: 'info' });
     }
@@ -435,7 +476,7 @@
           emit('lost', { body: e.body, how: 'swallowed' });
         } else if (e.type === 'roche') {
           audio.play('groan', { gain: 0.75, every: 4 });
-          emit('banner', { title: 'ROCHE LIMIT BREACHED', sub: 'Tides now pull harder than self-gravity: the smaller world starts coming apart.', tone: 'warn' });
+          emit('banner', { title: 'INSIDE THE ROCHE LIMIT', sub: 'A moon that stayed this close would be pulled to pieces by tides. These worlds are falling past too fast, so they only stretch.', tone: 'warn' });
         } else if (e.type === 'detonate') {
           const b = e.body;
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
@@ -534,7 +575,12 @@
         sub = 'Fireball in the upper atmosphere. Nothing solid to hit.';
       } else if (kinds.every(k => k === 'rocky')) {
         title = 'IMPACT: ROCK ON ROCK';
-        sub = 'Crusts shatter, mantles melt into magma, iron cores sink and merge.';
+        sub = {
+          MERGER: 'Crusts shatter and mantles melt into magma. They will become one world, with the iron at the middle.',
+          'HIT AND RUN': 'A glancing blow. The edges shear off and melt, but both iron cores carry on.',
+          'TORN APART': `${big.def.name} survives. ${small.def.name} is ripped open from end to end.`,
+          SHATTER: 'Too fast to hold together. Crust and mantle fly off. Any clump that gathers again is richer in iron.'
+        }[info.outcome] || 'Crusts shatter and mantles melt into magma.';
       } else if (kinds.includes('gas')) {
         title = 'IMPACT: GAS SPLASH';
         sub = 'No surfaces to crack. The gas ripples, heats and sheds outer layers.';
@@ -566,7 +612,7 @@
         freeze({
           title: 'FROZEN AT IMPACT',
           rows: [
-            ['Collision speed', `${info.vKms.toFixed(1)} km/s (${info.vOverVesc.toFixed(2)}× escape speed)`],
+            ['Collision speed', `${info.vKms.toFixed(1)} km/s${sim.settings.gravity > 0 ? ` (${info.vOverVesc.toFixed(2)}× escape speed)` : ''}`],
             ['Angle off head-on', `${Math.round(Math.asin(info.impact) * 180 / Math.PI)}°`],
             ['Impact energy', `${formatSci(info.energyJ)} J`],
             [`Energy ÷ ${info.small.def.name} binding`, `${info.bindingRatio.toFixed(1)}×`],
@@ -631,14 +677,14 @@
       });
       // Below a ten-billionth of a typical planetary momentum is just round-off: call it zero
       const size = bodies.reduce((a, b) => a + b.p, 0) + Math.hypot(m.dx, m.dy) * MOM;
-      const clean = v => (Math.abs(v) < Math.max(1e23, size * 0.002) ? 0 : v);
+      const clean = v => (Math.abs(v) < Math.max(1e23, size * 0.0005) ? 0 : v);
       return {
         bodies,
         total: clean(Math.hypot(m.cx, m.cy) * MOM),
         matter: clean(Math.hypot(m.x, m.y) * MOM),
         delivered: clean(Math.hypot(m.dx, m.dy) * MOM),
         sumOfSizes: bodies.reduce((a, b) => a + b.p, 0),
-        keJ: sim.ke * U.E0_J, peJ: Math.abs(sim.pe + (sim.holePe || 0)) * U.E0_J, heatJ: sim.heat * U.E0_J
+        keJ: sim.ke * U.E0_J, peJ: sim.gravityEnergy() * U.E0_J, heatJ: sim.heat * U.E0_J
       };
     }
 
@@ -763,7 +809,10 @@
       renderer.draw(sim, view);
       drawOverlay(view);
       emit('frame', dtReal);
-      if (++uiTick % 5 === 0) emit('ui');
+      if (++uiTick % 5 === 0) {
+        if (uiTick % 20 === 0 && state.running && !sim.impacted) updateForecast();
+        emit('ui');
+      }
     }
 
     /* ----- 2D overlay: labels, arrows, Roche rings ----- */
@@ -913,6 +962,7 @@
       const v = Math.min(45 / U.V0_KMS, Math.max(0, d - start) / arrowScale());
       sim.aim(b.id, dx / d * v, dy / d * v);
       if (sim.time === 0 && b.slot >= 0) cfg.aims[b.slot] = { vx: dx / d * v, vy: dy / d * v };
+      if (!sim.impacted) updateForecast();
     }
 
     overlay.addEventListener('pointerdown', e => {
@@ -1011,7 +1061,7 @@
     const app = {
       sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
-      weaponReadout, readouts, updateForecast, fit, tick, toScreen,
+      weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },
       reset() { build(false); },
       step() { setRunning(false); sim.step(0.012); updateRings(0.012); handleEvents(); emit('ui'); },

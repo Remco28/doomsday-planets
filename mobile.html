@@ -56,6 +56,7 @@
   .hud { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; background: #0b1030; border-bottom: 2px solid #24378c; padding: 7px 7px 8px; }
   .hud div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
   .hud div + div { border-left: 2px solid #24378c; padding-left: 7px; }
+  @media (max-width: 345px) { .hud div:nth-child(3) { display: none; } }      /* no room: momentum is also under DATA */
 
   .alert { position: absolute; left: 6px; right: 6px; top: 50px; z-index: 4; display: flex; gap: 9px; align-items: center; background: #ff8126; border: 3px solid #3a1d1a; box-shadow: 0 0 0 2px #ffc23a; padding: 9px 8px; transform: translateX(-115%); transition: transform .25s steps(5, end); pointer-events: none; }
   .alert.show { transform: none; }
@@ -163,8 +164,8 @@
     <button id="power" aria-label="Power on"><span id="powerArt"></span><span data-t="WORLD WATCH" data-s="3" data-c="#7cc4ff"></span><span class="tap" data-t="PRESS TO POWER ON" data-s="1" data-c="#ffc23a"></span></button>
     <div class="tube"></div>
     <div class="hud">
-      <div><span data-t="SPEED" data-s="0" data-c="#7cc4ff"></span><span id="hSpeed"></span></div>
-      <div><span data-t="HEAT" data-s="0" data-c="#7cc4ff"></span><span id="hTemp"></span></div>
+      <div><span data-t="TOP KM/S" data-s="0" data-c="#7cc4ff"></span><span id="hSpeed"></span></div>
+      <div><span data-t="PEAK K" data-s="0" data-c="#7cc4ff"></span><span id="hTemp"></span></div>
       <div><span data-t="MOMENTUM" data-s="0" data-c="#7cc4ff"></span><span id="hMom"></span></div>
     </div>
     <div class="alert" id="alert"><span id="aIcon"></span><div class="lines" id="aLines"></div></div>
@@ -424,7 +425,7 @@
     else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
     else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${place()}\n${title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
     else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
-    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', 'GRAVITY IS STRETCHING THE SMALLER WORLD APART.', false); }
+    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', 'INSIDE THE ROCHE LIMIT: TIDES ARE STRETCHING THEM.', false); }
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
@@ -493,14 +494,14 @@
       if (slot >= count) slot = 0;
       body.appendChild(row(...cfg.slots.slice(0, count).map((s, i) => {
         const b = el('button', 'opt' + (i === slot ? ' on' : ''));
-        b.append(portrait(s.type), pixelText(`${'ABC'[i]}`, 2));
-        b.setAttribute('aria-label', `World ${'ABC'[i]}: ${BODIES[s.type].name}`);
+        b.append(portrait(s.look || s.type), pixelText(`${'ABC'[i]}`, 2));
+        b.setAttribute('aria-label', `World ${'ABC'[i]}: ${s.name || BODIES[s.type].name}`);
         b.onclick = () => { slot = i; renderSheet(); };
         return b;
       })));
       const grid = el('div', 'planets');
       for (const key of BODY_ORDER) {
-        const b = el('button', 'opt' + (cfg.slots[slot].type === key ? ' go' : ''));
+        const b = el('button', 'opt' + (cfg.slots[slot].type === key && !cfg.slots[slot].name ? ' go' : ''));
         b.append(portrait(key), pixelText(BODIES[key].name, 1));
         b.setAttribute('aria-label', BODIES[key].name);
         b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; app.build(false); renderSheet(); };
@@ -508,8 +509,8 @@
       }
       body.appendChild(grid);
       const def = BODIES[cfg.slots[slot].type];
-      body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => app.build(false)));
-      body.appendChild(note(`${def.fact}\nBINDING ENERGY ${formatSci(def.bindingJ, 1)} J`));
+      body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => { app.build(false); renderSheet(); }));
+      body.appendChild(note(`${def.fact}\nBINDING ENERGY ${formatSci(def.bindingJ * Math.pow(cfg.slots[slot].massScale, 5 / 3), 1)} J`));
       body.appendChild(note(def.breakup, '#ffb199'));
       body.appendChild(opt('DONE - BACK TO SPACE', false, closeSheet, 'go'));
     }],
@@ -550,7 +551,7 @@
       body.appendChild(note('SET IT TO 0 MID-CRASH AND WATCH EVERYTHING FLY OFF.'));
       const rebuild = () => { cfg.aims = [null, null, null]; app.build(false); };
       body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild));
-      body.appendChild(slider('IMPACT ANGLE', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild));
+      body.appendChild(slider('AIM WIDE BY', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild));
       body.appendChild(note('PLAYBACK SPEED'));
       body.appendChild(row(...[0.1, 0.35, 1, 2.5].map(v => opt(`${v}×`, state.timeScale === v, () => { state.timeScale = v; renderSheet(); }, '', 1, 4))));
     }],
@@ -575,14 +576,16 @@
       line('TOTAL MOMENTUM', r.total === 0 ? '~0' : formatSci(r.total, 1), '#7dffb0'),
       ...r.bodies.map(b => line(b.body.name, b.body.absorbed ? 'ABSORBED' : `${formatSci(b.p, 1)}`, b.body.accent)),
       pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#d4f1ff', w),
+      ...(r.delivered > 0 ? [pixelText(`WEAPONS, CANNONS OR NEW WORLDS BROUGHT IN ${formatSci(r.delivered, 1)}. THAT IS LEFT OUT OF THE TOTAL.`, 1, '#ffc23a', w)] : []),
       line('MOTION ENERGY', `${formatSci(r.keJ, 1)} J`, '#7dd3fc'),
-      line('GRAVITY ENERGY', `${formatSci(r.peJ, 1)} J`, '#c4b5fd'),
-      line('HEAT', `${formatSci(r.heatJ, 1)} J`, '#fdba74')
+      line('GRAVITY ENERGY', `${r.peJ < 0 ? '-' : ''}${formatSci(Math.abs(r.peJ), 1)} J`, '#c4b5fd'),
+      line('HEAT MADE', `${formatSci(r.heatJ, 1)} J`, '#fdba74'),
+      pixelText('GRAVITY STARTS AT 0 AND DROPS AS WORLDS FALL TOGETHER.', 1, '#d4f1ff', w)
     ];
-    const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast ? state.forecast.ratio : 0);
-    kids.push(line(sim.impact ? 'IMPACT / BINDING' : 'FORECAST / BINDING', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 1 ? '#ff8a75' : '#fff'));
-    if (!sim.impacted && state.forecast) kids.push(line('FORECAST', state.forecast.outcome, '#ffb45c'));
-    kids.push(line('CORE / ORBIT / GONE', `${f.merged}% / ${f.orbit}% / ${f.escaped}%`, '#ffb45c'));
+    const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast && state.forecast.ratio) || 0;
+    if (ratio) kids.push(line(sim.impact ? 'IMPACT / BINDING' : 'FORECAST / BINDING', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 1 ? '#ff8a75' : '#fff'));
+    if (!sim.impacted && state.forecast) kids.push(pixelText(`FORECAST: ${app.forecastText().title}. ${app.forecastText().detail}`, 1, '#ffb45c', w));
+    if (sim.impacted) kids.push(line('ONE BODY', `${f.merged}%`, '#ffb45c'), line('FALLING BACK', `${f.falling}%`, '#ffb45c'), line('IN ORBIT', `${f.orbit}%`, '#ffb45c'), line('GONE', `${f.escaped}%`, '#ffb45c'), pixelText(app.fateText(f), 1, '#fff', w));
     out.replaceChildren(...kids);
   }
 
@@ -680,9 +683,9 @@
 
   app.on('ui', () => {
     syncBars();
-    write($('hSpeed'), `${sim.peakSpeedKms.toFixed(1)} KM/S`, 0);
+    write($('hSpeed'), `${sim.peakSpeedKms.toFixed(1)}`, 0);
     const T = Math.round(sim.peakTemp);
-    write($('hTemp'), `${T.toLocaleString('en-US')} K`, 0, T > 5000 ? '#ff8a75' : T > 900 ? '#ffb45c' : '#fff');
+    write($('hTemp'), T.toLocaleString('en-US'), 0, T > 5000 ? '#ff8a75' : T > 900 ? '#ffb45c' : '#fff');
     const r = app.readouts();
     write($('hMom'), r.total === 0 ? '~0 NET' : formatSci(r.total, 1), 0, '#a5d84a');
     if (sheet === 'data') renderData();

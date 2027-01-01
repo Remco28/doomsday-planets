@@ -566,7 +566,7 @@
     gl.bindVertexArray(null);
 
     const grainData = new Float32Array(Lab.sim.MAX * 9);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
     let spriteData = new Float32Array(10 * 6000);
 
     /* planet surfaces */
@@ -778,11 +778,7 @@
       used.fill(0); damaged.fill(0);
       for (const b of sim.bodies) {
         if (isFluid(b)) { for (let i = b.start; i < b.end; i++) used[i] = fluidIn[i]; continue; }
-        const tris = b.tris;
-        for (let t = 0, f = 0; t < tris.length; t += 3, f++) {
-          if (b.broken[f]) for (let e = 0; e < 3; e++) damaged[tris[t + e]] = 1;
-          else for (let e = 0; e < 3; e++) used[tris[t + e]] = 1;
-        }
+        sortMatter(b);
       }
       let n = 0;
       for (const b of sim.bodies) {

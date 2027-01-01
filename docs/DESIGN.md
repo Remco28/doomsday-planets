@@ -30,6 +30,7 @@ Planets add at most three flat inks of their own.
   - Burned surfaces stay burned. A world that cools goes dark; seas, forests and clouds do not come back.
   - Bands and storms always run around a giant's spin axis, and rings lie around its equator, passing behind and in front. A hit may tip the axis; the picture never rolls like a wheel.
   - Gas torn off a giant is a wisp, never a ball.
+  - Broken chunks are lumps with chipped edges and worn corners. The surface mesh must never show as straight-sided slabs or triangles.
   - Loose rock is gray or brown. White billows are for ice worlds only.
   - Escaping air is a few thin pale streaks. An atmosphere is thinner than an eggshell at this scale.
   - No shock rings in empty space: there is nothing for them to travel through.

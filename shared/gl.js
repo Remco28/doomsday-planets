@@ -223,11 +223,74 @@
   /* ------------------------------------------------------------------ geometry */
 
   function createGeometry() {
-    const meshData = new Float32Array(1200 * 8);
-    const indexData = new Uint16Array(8000);
+    const MESH_ROOM = 6000, meshData = new Float32Array((MESH_ROOM + 20) * 8);
+    const indexData = new Uint16Array(36000);
     const used = new Uint8Array(Lab.sim.MAX), damaged = new Uint8Array(Lab.sim.MAX);
 
     /* ---------- planet meshes ---------- */
+
+    /* Which surface triangles are still worth drawing, and which of their edges are torn.
+     * Worked out again only when something new has broken. */
+    const WHOLE = -1, TORN = -2, CHIPS = 6, wrecks = new WeakMap(), covered = new Uint8Array(Lab.sim.MAX);
+    const chip = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+    function tears(b) {
+      const tris = b.tris, F = tris.length / 3;
+      let gone = 0;
+      for (let f = 0; f < F; f++) if (b.broken[f]) gone++;
+      let w = wrecks.get(b);
+      if (w && w.gone === gone) return w;
+      if (!w) {
+        w = { bare: new Uint8Array(b.end - b.outerStart), beside: new Int32Array(tris.length).fill(-1), edge: new Int32Array(tris.length) };
+        const seen = new Map();
+        for (let k = 0; k < tris.length; k++) {
+          const i = tris[k], j = tris[k - k % 3 + (k + 1) % 3], key = Math.min(i, j) * 8192 + Math.max(i, j), other = seen.get(key);
+          if (other === undefined) seen.set(key, k); else { w.beside[k] = other; w.beside[other] = k; }
+        }
+        wrecks.set(b, w);
+      }
+      w.gone = gone; w.live = []; w.corners = [];
+      // scraps of up to three triangles are left to the loose rocks drawn in the same place
+      const mark = new Uint8Array(F);
+      for (let f = 0; f < F; f++) {
+        if (b.broken[f] || mark[f]) continue;
+        const group = [f]; mark[f] = 1;
+        for (let g = 0; g < group.length; g++) for (let e = 0; e < 3; e++) {
+          const k = w.beside[group[g] * 3 + e], o = k < 0 ? -1 : k / 3 | 0;
+          if (o >= 0 && !b.broken[o] && !mark[o]) { mark[o] = 1; group.push(o); }
+        }
+        if (group.length > 3) w.live.push(...group);
+      }
+      const near = new Map(), rough = new Set(), shown = new Uint8Array(F), count = b.end - b.outerStart;
+      for (const f of w.live) shown[f] = 1;
+      w.bare.fill(0);
+      for (let k = 0; k < tris.length; k++) {      // rim edges whose own triangle is gone get no skirt
+        const p = tris[k] - b.outerStart, q = tris[k - k % 3 + (k + 1) % 3] - b.outerStart;
+        if (p < 0 || q < 0 || w.beside[k] >= 0 || shown[k / 3 | 0]) continue;
+        if ((p + 1) % count === q) w.bare[p] = 1; else if ((q + 1) % count === p) w.bare[q] = 1;
+      }
+      for (const f of w.live) for (let e = 0; e < 3; e++) {
+        const k = f * 3 + e, i = tris[k], j = tris[f * 3 + (e + 1) % 3], o = w.beside[k];
+        for (const [a, c] of [[i, j], [j, i]]) { if (!near.has(a)) near.set(a, new Set()); near.get(a).add(c); }
+        if (o >= 0) w.edge[k] = shown[o / 3 | 0] ? WHOLE : TORN;
+        else {                                     // the planet's own rim
+          const p = i - b.outerStart, q = j - b.outerStart;
+          w.edge[k] = p < 0 || q < 0 ? WHOLE : (p + 1) % count === q ? p : (q + 1) % count === p ? q : WHOLE;
+        }
+        if (w.edge[k] === TORN) { rough.add(i); rough.add(j); }
+      }
+      w.shown = shown;
+      for (const i of rough) if (i < b.outerStart) w.corners.push([i, [...near.get(i)]]);
+      return w;
+    }
+
+    // Which particles are part of the drawn surface, and which are loose or next to a tear
+    function sortMatter(b) {
+      const { shown } = tears(b);
+      for (let t = 0, f = 0; t < b.tris.length; t += 3, f++) {
+        const into = shown[f] ? used : damaged;
+        for (let e = 0; e < 3; e++) into[b.tris[t + e]] = 1;
+      }
+    }
 
     function buildMesh(s, b) {
       const N = b.end - b.start;
@@ -241,18 +304,8 @@
         meshData[k + 6] = temp; meshData[k + 7] = seared;
       };
       for (let i = b.start; i < b.end; i++) push(s.px[i], s.py[i], s.u[i], s.v[i], s.temp[i], s.seared[i]);
-      const tris = b.tris;
-      for (let t = 0, f = 0; t < tris.length; t += 3, f++) {
-        if (b.broken[f]) continue;
-        for (let e = 0; e < 3; e++) {
-          const i = tris[t + e];
-          indexData[n++] = i - b.start;
-          used[i] = 1;
-        }
-      }
-      for (let t = 0, f = 0; t < tris.length; t += 3, f++) {
-        if (b.broken[f]) for (let e = 0; e < 3; e++) damaged[tris[t + e]] = 1;
-      }
+      const tris = b.tris, wreck = tears(b);
+      sortMatter(b);
       // a skirt around the rim so the outline is a smooth circle
       const count = b.end - b.outerStart;
       const skirtBase = v;
@@ -265,13 +318,51 @@
         push(s.px[i] + dx / d * grow, s.py[i] + dy / d * grow, s.u[i] / len * 1.05, s.v[i] / len * 1.05, s.temp[i], s.seared[i]);
       }
       const spacing = b.R * 6.2832 / count;
+      covered.fill(0, 0, count);
       for (let k = 0; k < count; k++) {
         const k2 = (k + 1) % count, i = b.outerStart + k, j = b.outerStart + k2;
-        if (!s.alive[i] || !s.alive[j] || !used[i] || !used[j]) continue;
+        if (!s.alive[i] || !s.alive[j] || !used[i] || !used[j] || wreck.bare[k]) continue;
         if (Math.hypot(s.px[i] - s.px[j], s.py[i] - s.py[j]) > spacing * 2) continue;
+        covered[k] = 1;
         const a = i - b.start, c = j - b.start, A = skirtBase + k, C = skirtBase + k2;
         indexData[n++] = a; indexData[n++] = A; indexData[n++] = C;
         indexData[n++] = a; indexData[n++] = C; indexData[n++] = c;
+      }
+      // wear the torn corners down, so that a chunk is a lump and not a cut-out from the mesh
+      if (wreck.corners.length) {
+        const moved = wreck.corners.map(([i, near]) => {
+          const k = (i - b.start) * 8, w = (near.length < 4 ? 0.34 : 0.24) + 0.36 * (chip(i, 7) - 0.5), out = [k];
+          for (let c = 0; c < 4; c++) { let m = 0; for (const j of near) m += meshData[(j - b.start) * 8 + c]; out.push(meshData[k + c] + (m / near.length - meshData[k + c]) * w); }
+          return out;
+        });
+        for (const [k, x, y, u, w] of moved) { meshData[k] = x; meshData[k + 1] = y; meshData[k + 2] = u; meshData[k + 3] = w; meshData[k + 4] = u * ca - w * sa; meshData[k + 5] = u * sa + w * ca; }
+      }
+      const mix = (a, b, c, p, q, r) => {
+        const A = a * 8, B = b * 8, C = c * 8, at = k => meshData[A + k] * p + meshData[B + k] * q + meshData[C + k] * r, lo = Math.max(0, r);
+        const P = p + (r - lo) / 2, Q = q + (r - lo) / 2, soft = k => meshData[A + k] * P + meshData[B + k] * Q + meshData[C + k] * lo;
+        push(at(0), at(1), at(2), at(3), soft(6), soft(7));
+        return v - 1;
+      };
+      for (const f of wreck.live) {
+        const t = f * 3, I = [tris[t] - b.start, tris[t + 1] - b.start, tris[t + 2] - b.start];
+        const torn = [0, 1, 2].map(e => {
+          const rim = wreck.edge[t + e];
+          return rim === TORN || rim !== WHOLE && !covered[rim];                       // on the rim: torn only where the skirt has gone
+        });
+        if (!torn[0] && !torn[1] && !torn[2] || v > MESH_ROOM || n > 35900) { indexData[n++] = I[0]; indexData[n++] = I[1]; indexData[n++] = I[2]; continue; }
+        const mid = mix(I[0], I[1], I[2], 1 / 3, 1 / 3, 1 / 3);
+        for (let e = 0; e < 3; e++) {
+          const i = I[e], j = I[(e + 1) % 3], o = I[(e + 2) % 3];
+          let last = i;
+          if (torn[e]) for (let q = 1; q < CHIPS; q++) {
+            // a broken edge bulges and chips; the numbers depend only on its two ends, so it holds still
+            const x = (q + 0.55 * (chip(i * 31 + j, q) - 0.5)) / CHIPS;
+            const d = 0.17 * Math.sin(Math.PI * x) + 0.26 * (chip(i * 17 + j * 3, q + 9) - 0.5);
+            const p = mix(i, j, o, 1 - x + d / 2, x + d / 2, -d);
+            indexData[n++] = mid; indexData[n++] = last; indexData[n++] = p; last = p;
+          }
+          indexData[n++] = mid; indexData[n++] = last; indexData[n++] = j;
+        }
       }
       return { verts: v, indices: n, N };
     }
@@ -496,7 +587,7 @@
       return was.k;
     }
 
-    return { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
+    return { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
   }
 
   // A square grid pulled towards every mass

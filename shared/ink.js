@@ -614,7 +614,7 @@
       print: H.program(FULL_VS, PRINT_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
 
     const empty = gl.createVertexArray();
     const rocks = H.stream([4, 4], true), marks = H.stream([4, 4, 4], true), lines = H.stream([2], false);
@@ -783,10 +783,7 @@
       used.fill(0); damaged.fill(0);
       for (const b of sim.bodies) {
         if (isFluid(b)) { for (let i = b.start; i < b.end; i++) used[i] = fluidIn[i]; continue; }
-        for (let t = 0, f = 0; t < b.tris.length; t += 3, f++) {
-          const into = b.broken[f] ? damaged : used;
-          for (let e = 0; e < 3; e++) into[b.tris[t + e]] = 1;
-        }
+        sortMatter(b);
       }
       let nRock = 0, nField = 0;
       const addField = (x, y, r, heat, c, w) => {

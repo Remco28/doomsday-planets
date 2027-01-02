@@ -93,7 +93,8 @@
       }
       for (const w of all) {
         const live = w.members.filter(b => b.M > 0 && !b.sinkingInto);
-        if (!w.up || live.length < 2 || !live.every(b => b.intact > 0.35)) continue;
+        // what a black hole pulls off a merged world is rubble, not one of the old planets come back
+        if (!w.up || live.length < 2 || sim.holes.length || !live.every(b => b.intact > 0.35)) continue;
         for (const b of live) {
           const rest = live.filter(q => q !== b), M = rest.reduce((m, q) => m + q.M, 0), R = Math.cbrt(rest.reduce((v, q) => v + q.R ** 3, 0));
           const x = rest.reduce((v, q) => v + q.M * q.cx, 0) / M, y = rest.reduce((v, q) => v + q.M * q.cy, 0) / M;

@@ -393,7 +393,7 @@
       const late = f.waiting.length ? ` Nothing has touched ${f.waiting.map(b => b.name).join(' or ')} yet.` : '';
       const sunk = sim.bodies.find(b => b.state === 'sinking');
       const say = state.tale && state.tale.done !== 'spoiled' ? (state.tale.done === true ? 'One world, with a moon in orbit.' : 'One world, and a ring of rubble.')
-        : eaten && !sim.worlds.length ? 'The black hole has torn everything up, and it is still eating.'
+        : eaten && !sim.worlds.length ? 'The black hole has torn everything up.'
         : sim.bodies.some(b => b.state === 'swallowed') ? 'A giant has eaten a world.'
         : sunk && f.merged >= 60 ? `${sunk.def.name} has sunk into ${sunk.sinkingInto.def.name}.${f.orbit >= 1 ? ' A little rubble is left in orbit. That is how a moon can start.' : ''}`
         : f.apart && f.apart.gone ? `They hit and flew apart. ${f.apart.body.name} is not coming back.`
@@ -542,6 +542,7 @@
     function fitRubble() {
       const s = sim.s;
       let M = 0, x = 0, y = 0, far = 0;
+      for (const q of sim.holes) { M += q.M; x += q.M * q.x; y += q.M * q.y; }      // the one that did it is the thing to watch
       for (let i = 0; i < s.n; i++) if (s.alive[i]) { M += s.mass[i]; x += s.mass[i] * s.px[i]; y += s.mass[i] * s.py[i]; }
       if (!M) return;
       x /= M; y /= M;
@@ -551,6 +552,7 @@
       return lookAt({ x, y }, cam.tz);
     }
 
+    const near = q => standing().some(w => [0, 1.2].some(t => Math.hypot(q.x - w.cx + (q.vx - w.vx) * t, q.y - w.cy + (q.vy - w.vy) * t) < 11 * Math.max(1, sim.scale)));      // a black hole close to the action, or about to be
     function fit(instant) {
       if (!sim.bodies.length) return;
       const live = standing(), q = room();
@@ -568,7 +570,7 @@
       // everyone has flown off in their own direction: stay with the heaviest
       if (!isFinite(minX)) { const b = live.reduce((p, q) => (q.M > p.M ? q : p)), r = b.R * 2.5; minX = b.cx - r; maxX = b.cx + r; minY = b.cy - r; maxY = b.cy + r; }
       // keep a black hole in the picture while it is near the action
-      if (!instant) for (const q of sim.holes) if (Math.hypot(q.x - cx, q.y - cy) < 11 * Math.max(1, sim.scale)) {
+      if (!instant) for (const q of sim.holes) if (near(q)) {
         const r = 4 * q.rc + 0.5;
         minX = Math.min(minX, q.x - r); maxX = Math.max(maxX, q.x + r); minY = Math.min(minY, q.y - r); maxY = Math.max(maxY, q.y + r);
       }
@@ -997,7 +999,8 @@
     function moveCamera(dtReal) {
       findAgain(dtReal);
       const k = 1 - Math.pow(0.001, dtReal);
-      if (cam.auto && state.cine <= 0) {
+      const closeUp = state.cine > 0 && !sim.holes.length;      // a black hole moves too fast for the slow push-in
+      if (cam.auto && !closeUp) {
         const target = fit(false);
         if (target && cam.follow === 'com') {
           cam.x += (target.x - cam.x) * k * 0.6; cam.y += (target.y - cam.y) * k * 0.6;
@@ -1006,18 +1009,18 @@
       if (typeof cam.follow === 'number') {
         const b = sim.bodies[cam.follow];      // wherever it is now, even if something has taken it in
         if (b) { const p = lookAt({ x: Lab.worlds.homeOf(b).cx, y: Lab.worlds.homeOf(b).cy }, cam.zoom); cam.x += (p.x - cam.x) * k; cam.y += (p.y - cam.y) * k; }
-      } else if (cam.follow === 'com' && !cam.auto && sim.worlds.length && state.cine <= 0) {
+      } else if (cam.follow === 'com' && !cam.auto && sim.worlds.length && !closeUp) {
         let x = 0, y = 0, M = 0;
         for (const b of sim.worlds) { x += b.cx * b.M; y += b.cy * b.M; M += b.M; }
         if (M > 0) { const p = lookAt({ x: x / M, y: y / M }, cam.zoom); cam.x += (p.x - cam.x) * k * 0.5; cam.y += (p.y - cam.y) * k * 0.5; }
       }
       let goal = cam.tz;
-      if (state.cine > 0 && opts.cinema && state.cineFocus && cam.follow !== 'free') {
+      if (closeUp && opts.cinema && state.cineFocus && cam.follow !== 'free') {
         // push in towards the impact, then ease back out
         const p = 1 - state.cine / state.cineDur;
         // but not when a giant already fills the picture, or half of it would slide out of view
         const q = room(), big = standing().reduce((m, b) => Math.max(m, b.R), 0), fills = 2 * big * cam.tz / Math.min(q.w, q.h);
-        const amt = sim.holes.length ? 0 : Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.6 - fills) / 0.3));
+        const amt = Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.6 - fills) / 0.3));
         goal = cam.tz * (1 + 0.5 * amt);
         const at = lookAt(state.cineFocus, cam.zoom, q);
         cam.x += (at.x - cam.x) * k * 0.45 * amt;

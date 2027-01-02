@@ -75,6 +75,8 @@
   .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 10px; background: #24378c; }
   .x { background: #e8402a; border: 3px solid #0b1030; width: 40px; height: 40px; display: grid; place-items: center; }
   .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  .sheet-f { padding: 8px 8px 10px; border-top: 2px solid #24378c; }      /* the one button a sheet is for: never scrolled out of sight */
+  .sheet-f:empty { display: none; }
   .sheet-b { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 8px 12px; display: flex; flex-direction: column; gap: 12px; }
   .row { display: flex; gap: 6px; align-items: stretch; }
   .row > * { flex: 1; min-width: 0; }
@@ -182,6 +184,7 @@
     <section class="sheet" id="sheet">
       <div class="sheet-h"><span id="sheetTitle"></span><button class="x" id="bClose" aria-label="Close" data-t="X" data-s="2"></button></div>
       <div class="sheet-b" id="sheetBody"></div>
+      <div class="sheet-f" id="sheetFoot"></div>
     </section>
   </main>
 
@@ -207,6 +210,7 @@
 </div>
 
 <script src="shared/data.js"></script>
+<script src="shared/worlds.js"></script>
 <script src="shared/sim.js"></script>
 <script src="shared/gl.js"></script>
 <script src="shared/maps.js"></script>
@@ -430,7 +434,7 @@
   const place = () => (sim.bodies[0] ? sim.bodies[0].name : '????');
   const goal = () => (PRESETS.find(p => p.id === cfg.preset) || {}).goal;
 
-  app.on('banner', ({ title, sub, tone, where, miss, clear }) => {
+  app.on('banner', ({ title, sub, tone, where, next, clear }) => {
     if (title === 'DOOM SABOTAGE') title = 'SABOTAGE!';
     if (title.startsWith('ANTIMATTER CORE')) sub = 'Core charge fired.';
     // an ending waits its turn behind "signal lost" instead of being dropped
@@ -439,7 +443,7 @@
     else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
     else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${where || place()}\n${goal() ? 'TOO LATE! RESET AND PUSH SOONER.' : title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
     else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
-    else if (title.includes('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', miss ? 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE ARE ONLY PASSING.' : 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE WILL HIT FIRST.', false); }
+    else if (title.includes('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', `INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. ${next}`, false); }
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
@@ -448,7 +452,7 @@
     const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
     alertBox('SIGNAL LOST', `LOCATION: ????\n${name} ${verb}`, true, 3600, true, 'broken', true);
     // light static while other worlds are still there to watch, heavy when the last one goes
-    if (!reduceMotion) state.glitch = sim.bodies.some(b => app.stands(b)) ? 0.5 : 1;
+    if (!reduceMotion) state.glitch = app.standing().length ? 0.5 : 1;
     app.audio.play('phone-static', { fixed: true, gain: 0.7 });
     if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([60, 40, 90]);
   });
@@ -500,9 +504,9 @@
       body.appendChild(list);
     }],
 
-    worlds: ['WORLDS', body => {
+    worlds: ['WORLDS', (body, foot) => {
       const mode = m => () => {
-        cfg.mode = m; cfg.stagger = m === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0; cfg.aims = [null, null, null];
+        app.setMode(m);
         app.build(false); renderSheet();
       };
       body.appendChild(row(opt('3 AT ONCE', cfg.mode === 'triple', mode('triple'), '', 1, 3), opt('2 + 1', cfg.mode === 'staggered', mode('staggered'), '', 1, 3), opt('DUEL', cfg.mode === 'double', mode('double'), '', 1, 3)));
@@ -520,18 +524,18 @@
         const b = el('button', 'opt' + (cfg.slots[slot].type === key && !cfg.slots[slot].name ? ' go' : ''));
         b.append(portrait(key), pixelText(BODIES[key].name, 1));
         b.setAttribute('aria-label', BODIES[key].name);
-        b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; app.build(false); renderSheet(); };
+        b.onclick = () => { app.setWorld(slot, key); app.build(false); renderSheet(); };
         grid.appendChild(b);
       }
       body.appendChild(grid);
       const def = BODIES[cfg.slots[slot].type];
       body.appendChild(slider('MASS', cfg.slots[slot].massScale, 0.25, 3, 0.25, v => `${v.toFixed(2)}×`, v => { cfg.slots[slot].massScale = v; }, () => { app.build(false); renderSheet(); }, ['mass', slot], app.defaults().mass[slot]));
-      body.appendChild(note(`${def.fact}${cfg.slots[slot].massScale === 1 ? '' : ` HERE IT HAS ${+cfg.slots[slot].massScale.toFixed(2)}× ITS REAL MASS.`}\nBINDING ENERGY ${formatSci(def.bindingJ * Math.pow(cfg.slots[slot].massScale, 5 / 3), 1)} J`));
+      body.appendChild(note(`${def.fact}${cfg.slots[slot].massScale === 1 ? '' : ` HERE IT HAS ${+cfg.slots[slot].massScale.toFixed(2)}× ITS REAL MASS.`}\n${sim.settings.gravity > 0 ? `BINDING ENERGY ${formatSci(def.bindingJ * Math.pow(cfg.slots[slot].massScale, 5 / 3) * sim.settings.gravity, 1)} J` : 'GRAVITY IS OFF: NOTHING HOLDS IT TOGETHER.'}`));
       body.appendChild(note(def.breakup, '#ffb199'));
-      body.appendChild(opt('DONE - BACK TO SPACE', false, closeSheet, 'go'));
+      foot.appendChild(opt('DONE - BACK TO SPACE', false, closeSheet, 'go'));
     }],
 
-    weapons: ['ZAP A WORLD', body => {
+    weapons: ['ZAP A WORLD', (body, foot) => {
       const pick = w => () => { weaponChoice = w; renderSheet(); };
       const list = el('div', 'stack');
       for (const [key, name, pic] of [['impactor', 'ASTEROID', 'rock'], ['antimatter', 'ANTIMATTER', 'atom'], ['blackhole', 'BLACK HOLE', 'hole']]) {
@@ -549,17 +553,17 @@
       body.appendChild(slider('POWER', state.weapon.power[weaponChoice], w.min, w.max, w.step, () => '', v => { state.weapon.power[weaponChoice] = v; paint(); }, null, ['power', weaponChoice], app.defaults().power[weaponChoice]));
       paint();
       body.appendChild(info);
-      body.appendChild(opt('ARM IT', false, () => { closeSheet(); app.selectWeapon(weaponChoice); }, 'bad', 2));
+      foot.appendChild(opt('ARM IT, THEN TAP A WORLD', false, () => { closeSheet(); app.selectWeapon(weaponChoice); }, 'bad'));
       body.appendChild(note('PLASMA CANNONS'));
       body.appendChild(row(
         opt('PUSH APART', false, () => { closeSheet(); app.cannons(); }, 'go', 1, 2),
         opt('SABOTAGE', false, () => { closeSheet(); app.doom(); }, 'bad', 1, 2)
       ));
-      const targets = sim.bodies.slice(0, 3);
-      if (bombTarget >= targets.length) bombTarget = 0;
+      const targets = app.standing();
+      if (!targets.some(w => w.id === bombTarget) && targets.length) bombTarget = targets[0].id;
       body.appendChild(note('ANTIMATTER CORE BOMB'));
-      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }, sim.time > 0 && !sim.whole(b) ? 'gone' : '', 1, 3))));
-      all('#sheetBody .gone').forEach(b => { b.disabled = true; });
+      if (!targets.length) return body.appendChild(note('NO WORLD LEFT IN ONE PIECE, SO NO CORE TO BLOW UP.', '#ffb199'));
+      body.appendChild(row(...targets.map(w => opt(`${w.members.map(b => 'ABCDEFGHIJ'[b.id]).join('+')} ${w.short}`, w.id === bombTarget, () => { bombTarget = w.id; renderSheet(); }, '', 1, Math.max(3, targets.length)))));
       body.appendChild(opt('DETONATE CORE', false, () => { closeSheet(); app.bomb(bombTarget); }, 'bad'));
     }],
 
@@ -593,7 +597,8 @@
     };
     const kids = [
       line('TOTAL MOMENTUM', r.total === 0 ? '~0' : formatSci(r.total, 1), '#7dffb0'),
-      ...r.bodies.map(b => line(b.body.name, b.body.absorbed ? 'ABSORBED' : `${formatSci(b.p, 1)}`, b.body.accent)),
+      ...r.bodies.map(b => line(b.body.name, b.body.M <= 0 ? { sinking: 'SUNK IN', swallowed: 'SWALLOWED', eaten: 'EATEN' }[b.body.state] || 'GONE' : `${formatSci(b.p, 1)}`, b.body.accent)),
+      ...r.holes.map(q => line('BLACK HOLE', formatSci(q.p, 1), '#b06ae0')),
       pixelText('KG·M/S. ARROWS POINT DIFFERENT WAYS, SO THEY CAN CANCEL. COLLISIONS NEVER CHANGE THE TOTAL.', 1, '#d4f1ff', w),
       ...(r.skipped ? [pixelText('THE JUMP AHEAD LEFT OUT THE RUBBLE THAT FLEW AWAY, ALONG WITH ITS MOMENTUM.', 1, '#ffc23a', w)] : r.delivered > 0 ? [pixelText(`WEAPONS, CANNONS OR NEW WORLDS BROUGHT IN ${formatSci(r.delivered, 1)}. THAT IS LEFT OUT OF THE TOTAL.`, 1, '#ffc23a', w)] : []),
       line('MOTION ENERGY', `${formatSci(r.keJ, 1)} J`, '#7dd3fc'),
@@ -602,7 +607,7 @@
       pixelText('GRAVITY STARTS AT 0 AND DROPS AS WORLDS FALL TOGETHER.', 1, '#d4f1ff', w)
     ];
     const ratio = sim.impact ? sim.impact.bindingRatio : (state.forecast && state.forecast.ratio) || 0;
-    if (ratio) kids.push(line(sim.impact ? 'IMPACT / BINDING' : 'FORECAST / BINDING', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 1 ? '#ff8a75' : '#fff'));
+    if (ratio && isFinite(ratio)) kids.push(line(sim.impact ? 'IMPACT / BINDING' : 'FORECAST / BINDING', `${ratio >= 100 ? formatNum(ratio) : ratio.toFixed(2)}×`, ratio > 1 ? '#ff8a75' : '#fff'));
     if (!sim.impacted && state.forecast) kids.push(pixelText(`FORECAST: ${app.forecastText().title}. ${app.forecastText().detail}`, 1, '#ffb45c', w));
     if (sim.impacted) kids.push(line('ONE BODY', `${f.merged}%`, '#ffb45c'), line('FALLING BACK', `${f.falling}%`, '#ffb45c'), line('IN ORBIT', `${f.orbit}%`, '#ffb45c'), line('GONE', `${f.escaped}%`, '#ffb45c'), pixelText(app.fateText(f), 1, '#fff', w));
     out.replaceChildren(...kids);
@@ -613,11 +618,12 @@
     const body = $('sheetBody'), top = body.scrollTop;
     const [title, fill] = SHEETS[sheet];
     write($('sheetTitle'), title, 2, '#ffb45c');
-    body.replaceChildren();
-    fill(body);
+    body.replaceChildren(); $('sheetFoot').replaceChildren();
+    fill(body, $('sheetFoot'));
     body.scrollTop = top;
   }
   app.on('restored', renderSheet);
+  app.on('roll', () => { if (sheet === 'weapons' && !document.querySelector('#sheet input:active')) renderSheet(); });
   function openSheet(name) {
     if (sheet === name) return closeSheet();
     app.selectWeapon(null);
@@ -682,7 +688,7 @@
   app.on('freeze', info => {
     $('alert').classList.remove('show');
     sheet = 'freeze';
-    SHEETS.freeze = [info.title === 'WEAPON IMPACT' ? 'IMPACT!' : 'FROZEN', body => {
+    SHEETS.freeze = [info.title === 'WEAPON IMPACT' ? 'IMPACT!' : 'FROZEN', (body, foot) => {
       const grid = el('div', 'twocol'), half = (sheetW() - 10) / 2;      // two columns, to leave room for the crash itself
       body.appendChild(grid);
       for (const [k, v] of info.rows) {
@@ -691,7 +697,7 @@
         d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '4px';
         grid.appendChild(d);
       }
-      body.appendChild(opt('▶ SLOW-MO', false, () => { closeSheet(); app.resumeSlow(); }, 'go', 2));
+      foot.appendChild(opt('▶ SLOW-MO', false, () => { closeSheet(); app.resumeSlow(); }, 'go', 2));
     }];
     $('sheet').classList.add('show');
     $('sheetBody').scrollTop = 0;
@@ -701,7 +707,7 @@
 
   const syncBars = () => all('#bars i').forEach((n, i) => {
     // one bar for every separate world that is left; worlds that have merged count as one
-    const left = sim.bodies.filter(b => !b.destroyed && !b.absorbed && !state.lostSeen.has(b.id) && app.groupOf(b).every(q => q.id >= b.id)).length;
+    const left = sim.worlds.length;
     n.style.display = i < sim.bodies.length ? '' : 'none';
     n.classList.toggle('on', i < left);
   });

@@ -769,7 +769,7 @@
         if (hot > 0.01) halo(view, g.cx, g.cy, g.R, 0.22, [1.5, 0.45, 0.1], hot * g.fade * 0.55);
       }
       for (const b of sim.bodies) {
-        if (b.def.kind !== 'rocky' || b.destroyed || b.absorbed || b.intact < 0.2) continue;
+        if (b.def.kind !== 'rocky' || b.state === 'blown' || b.intact < 0.2) continue;
         // a round glow only suits a round world: fade it as the rim is torn, squashed or stretched
         let rim = 0;
         for (let i = b.outerStart; i < b.end; i++) if (s.alive[i] && Math.abs(Math.hypot(s.px[i] - b.cx, s.py[i] - b.cy) / b.R - 1) < 0.14) rim++;
@@ -830,7 +830,7 @@
       flushSprites(view, false);
 
       // a world melted through but still whole is a round drop, not the hexagon its particles sit in
-      for (const b of sim.bodies) if (b.def.kind === 'rocky' && !b.destroyed && !b.absorbed && b.intact > 0.95 && b.avgTemp > 4000) {
+      for (const b of sim.bodies) if (b.def.kind === 'rocky' && b.state !== 'blown' && b.intact > 0.95 && b.avgTemp > 4000) {
         const hot = b.avgTemp > 9000 ? [1, 0.93, 0.54] : b.avgTemp > 6000 ? [1, 0.76, 0.23] : [1, 0.5, 0.15];
         sprite(b.cx, b.cy, 0, 0, b.R, 6, hot[0], hot[1], hot[2], 1);
       }

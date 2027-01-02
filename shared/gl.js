@@ -387,7 +387,7 @@
     }
     const fluidIn = new Uint8Array(Lab.sim.MAX);
     const fluidState = new WeakMap(), fused = new WeakMap();
-    const isFluid = b => b.def.kind !== 'rocky' && !b.destroyed && !b.absorbed;
+    const isFluid = b => b.def.kind !== 'rocky' && b.M > 0 && b.world.lost !== 'blown';
     let lastFluidTime = -1;
 
     function buildFluids(sim) {
@@ -395,19 +395,14 @@
       const volume = b => b.R ** 3 * Math.min(1, b.M / b.startM);       // less of it once something has eaten some
       fluidIn.fill(0);
       for (const b of sim.bodies.filter(isFluid).sort((a, c) => c.startM - a.startM || a.id - c.id)) {
-        // Overlapping deeply and no longer rushing past each other means the two are fusing. Once that
-        // has begun it carries on unless they truly come apart, or a tug from outside would make them flicker.
+        // Giants that have become one world are drawn as one ball. The roll of worlds says when; the
+        // two outlines then melt together over a moment, so nothing pops.
         let f = fused.get(b);
         if (!f || sim.time === 0) fused.set(b, f = { k: 0, to: null });
-        const apart = a => Math.hypot(b.cx - a.cx, b.cy - a.cy) / (a.R + b.R);
-        if (!f.to) for (const g of groups) for (const a of g.members) {
-          const reach = a.R + b.R, slow = Math.hypot(b.vx - a.vx, b.vy - a.vy) < 0.75 * Math.sqrt(2 * (a.M + b.M) / reach);
-          if (apart(a) < 0.75 && slow && (!f.to || apart(a) < apart(f.to))) f.to = a;
-        }
-        const host = f.to && groups.find(g => g.members.includes(f.to));
-        const joined = host && (apart(f.to) < 1.05 || b.intact < 0.5 || f.to.intact < 0.5);      // the middle of a wreck says nothing
+        const host = groups.find(g => g.members.some(a => a.world === b.world)) || (f.k > 0 && groups.find(g => g.members.includes(f.to)));
+        const joined = host && host.members.some(a => a.world === b.world);
+        if (joined) f.to = host.members.find(a => a.world === b.world);
         f.k = Math.max(0, Math.min(1, f.k + (joined ? 0.7 : -0.7) * dt));
-        if (f.k === 0 && !joined) f.to = null;
         if (host && f.k >= 1) host.members.push(b);
         else groups.push({ lead: b, members: [b], joining: [], fade: 1 - f.k });
         if (host && f.k > 0 && f.k < 1) host.joining.push([b, f.k]);
@@ -475,14 +470,17 @@
           const want = Math.max(alone ? 0.85 : 0.72, Math.min(1.35, smoothOutline(prof, st.rest, k)));
           st.prof[k] += (want - st.prof[k]) * (sim.time === 0 ? 1 : 0.25);
         }
-        // The particles hold still while the clouds race round, so a hot spot would seem nailed to the picture.
-        // Once nothing new is landing, the clouds close over it and only the dark mark rides on.
-        const top = Math.max(...temp);
-        if (fresh) { st.top = top; st.calm = 0; }
-        st.calm = top > st.top * 1.01 ? 0 : st.calm + dt; st.top = top;
-        const show = Math.max(0, Math.min(1, 1 - (st.calm - 0.8) / 2.2)), base = Math.min(...temp);
-        for (let k = 0; k < SECT; k++) temp[k] = base + (temp[k] - base) * show;
-        g.prof = st.prof; g.temp = temp; g.mean = base + (mean - base) * show;
+        // The particles hold still while the clouds race round, so an old hot spot would seem nailed to the
+        // picture. What has been hot for a while is taken as smeared round the whole planet, which goes on
+        // glowing until it has really cooled; only what is newly hot stands out.
+        if (fresh) st.old = new Float32Array(SECT);
+        const smear = 1 - Math.exp(-dt * 0.5);
+        for (let k = 0; k < SECT; k++) {
+          const above = temp[k] - mean;
+          st.old[k] += (above - st.old[k]) * smear;
+          temp[k] = mean + above - st.old[k];
+        }
+        g.prof = st.prof; g.temp = temp; g.mean = mean;
         if (st.whole >= 1) for (const b of g.members) for (let i = b.start; i < b.end; i++) {
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
           const k = sector(dx, dy);
@@ -520,7 +518,7 @@
         const size = Math.hypot(...want) || 1, from = [f.m[1], f.m[4], f.m[7]];
         want = want.map(x => x / size);
         const axis = [from[1] * want[2] - from[2] * want[1], from[2] * want[0] - from[0] * want[2], from[0] * want[1] - from[1] * want[0]];
-        const sin = Math.hypot(...axis), angle = Math.atan2(sin, from[0] * want[0] + from[1] * want[1] + from[2] * want[2]) * Math.min(1, dt * 0.8);
+        const sin = Math.hypot(...axis), angle = Math.atan2(sin, from[0] * want[0] + from[1] * want[1] + from[2] * want[2]) * (1 - Math.exp(-dt * 0.8));
         if (sin < 1e-4 || angle < 1e-5) continue;
         const [x, y, z] = axis.map(q => q / sin), c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
         for (let r = 0; r < 3; r++) {                            // turn each of the globe's own axes the same way
@@ -670,7 +668,7 @@
     const cols = Math.min(80, Math.ceil(W / zoom / step) + 5), rows = Math.min(60, Math.ceil(H / zoom / step) + 5);
     const pts = new Float32Array(cols * rows * 2);
     const G = Math.max(0, sim.settings.gravity);
-    const wells = sim.bodies.filter(b => !b.destroyed && !b.absorbed).map(b => [b.cx, b.cy, 0.5 * G * Math.pow(b.M, 0.62) * Math.max(0.2, b.intact), b.R]);
+    const wells = sim.worlds.map(b => [b.cx, b.cy, 0.5 * G * Math.pow(b.M, 0.62) * Math.max(0.2, b.whole), b.R]);
     for (const q of sim.holes) wells.push([q.x, q.y, 0.9 * G * Math.pow(q.M, 0.62) + 0.4, 0.6]);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const wx = x0 + c * step, wy = y0 + r * step;

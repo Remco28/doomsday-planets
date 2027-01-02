@@ -215,7 +215,8 @@
     b.R = b.radiusKm / U.R_EARTH_KM;     // Earth radii
   }
 
-  /* Scenarios. "moves" keep whatever worlds you picked; "stories" choose the worlds too.
+  /* `turn` swings the whole scene round. Jupiter's moons come from the left, so the marks they leave ride across its face.
+   * Scenarios. "moves" keep whatever worlds you picked; "stories" choose the worlds too.
    * mode: triple = 3 at once, staggered = 2 at a time (A + B, then C), double = just A vs B,
    *       binary = A and C orbit each other while B dives in. */
   const PRESETS = [
@@ -228,7 +229,7 @@
     { id: 'grazing',   group: 'move', key: '4', name: 'Glancing Blows', tag: 'Scrape', tagClass: 'chaos',
       desc: 'The first two to meet scrape past each other, melt along one side and fly on. The third may slip by untouched.', mode: 'triple', approach: 8.0, angle: 20, stagger: 2.0, dist: 7.5 },
     { id: 'slingshot', group: 'move', key: '5', name: '3-Body Tidal Slingshot', tag: 'Chaos', tagClass: 'chaos',
-      desc: 'Three Earths, and nothing touches. Gravity alone swings them onto new paths.', mode: 'triple', approach: 5.0, angle: 24, stagger: 0, dist: 7.6 },
+      desc: 'With three Earths nothing touches. Gravity alone swings them onto new paths.', mode: 'triple', approach: 5.0, angle: 24, stagger: 0, dist: 7.6 },
     { id: 'binary',    group: 'move', key: '6', name: 'Binary Pair + Rogue Third', tag: '2+1 Orbit', tagClass: 'chaos',
       desc: 'A and C swing around each other until B plunges in at high speed.', mode: 'binary', approach: 10.5, angle: 14, stagger: 0, dist: 12 },
     { id: 'defense',   group: 'move', key: '7', name: 'Plasma Deflection Challenge', tag: 'Reed Plan', tagClass: 'tech',
@@ -239,13 +240,13 @@
       bodies: ['earth', 'mars'], masses: [1, 1.6], extra: [{ spin: -0.15 }, { name: 'Theia' }], approach: 2.4, angle: 37, stagger: 0, dist: 4.0 },
     { id: 'sl9',       group: 'story', key: '9', name: 'Jupiter Takes a Hit', tag: 'SL9-style', tagClass: 'story',
       desc: 'Two Moon-sized bodies dive into Jupiter. In 1994, pieces of comet Shoemaker-Levy 9 only about a kilometer wide left dark marks as big as Earth.', mode: 'staggered',
-      bodies: ['jupiter', 'moon', 'moon'], approach: 14, angle: 14, stagger: 5, dist: 3.4 },
+      bodies: ['jupiter', 'moon', 'moon'], approach: 14, angle: 14, stagger: 5, dist: 3.4, turn: 2.7 },
     { id: 'uranus',    group: 'story', key: '0', name: 'Who Tipped Uranus?', tag: 'Ice giant', tagClass: 'story',
       desc: 'Uranus starts upright. An off-center hit by a world three times as heavy as Earth may be what tipped it over.', mode: 'double',
       bodies: ['uranus', 'earth'], masses: [1, 3], extra: [{ tilt: 4, day: 0.02, rings: false }, { name: 'Rogue world', look: 'mercury' }], approach: 7, angle: 27, stagger: 0, dist: 3.8 },
     { id: 'mercury',   group: 'story', key: '', name: 'Mercury’s Lost Mantle', tag: 'Stripped', tagClass: 'story',
       desc: 'A fast, head-on hit blasts the rock off a bigger young Mercury. One idea for why about 70% of today’s Mercury is iron.', mode: 'double',
-      bodies: ['youngmercury', 'moon'], masses: [1, 1.7], extra: [{}, { name: 'Rogue world', look: 'mercury' }], approach: 13, angle: 1, stagger: 0, dist: 6.5 },
+      bodies: ['youngmercury', 'moon'], masses: [1, 1.7], extra: [{}, { name: 'Rogue world', look: 'mercury' }], approach: 11, angle: 1, stagger: 0, dist: 6.5 },
     { id: 'titans',    group: 'story', key: '', name: 'Clash of the Titans', tag: 'Gas giants', tagClass: 'story',
       desc: 'Jupiter meets Saturn. No surfaces, no shards, just a planet-sized splash.', mode: 'double',
       bodies: ['jupiter', 'saturn'], approach: 6, angle: 22, stagger: 0, dist: 3.4 },

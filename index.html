@@ -309,6 +309,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
 </nav>
 
 <script src="shared/data.js"></script>
+<script src="shared/worlds.js"></script>
 <script src="shared/sim.js"></script>
 <script src="shared/gl.js"></script>
 <script src="shared/maps.js"></script>
@@ -324,11 +325,13 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   const all = sel => [...document.querySelectorAll(sel)];
   const BLACK = INK.black, MAGENTA = INK.magenta, FONT = '"Shantell Sans", "Comic Sans MS", sans-serif';
   const picture = $('picture');
+  let onCover = true;
 
   const app = Lab.app.create({
     canvas: $('gl'), overlay: $('overlay'), ink: true, letterbox: false,
     size: () => [picture.clientWidth, picture.clientHeight],
     insets: () => ({ left: 24, right: 24, top: 44, bottom: 30 }),
+    panels: () => (onCover ? [] : ['story', 'ground', 'speed'].map(id => $(id)).filter(e => getComputedStyle(e).visibility !== 'hidden' && !e.hidden).map(e => ({ id: e.id, left: e.offsetLeft, top: e.offsetTop, right: e.offsetLeft + e.offsetWidth, bottom: e.offsetTop + e.offsetHeight }))),
     drawText(c, str, x, y, color, size = 15, align = 'center') {
       c.font = `italic 800 ${size}px ${FONT}`;
       c.textAlign = align; c.textBaseline = 'middle'; c.lineJoin = 'round';
@@ -367,7 +370,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   all('#guide code, #guide .eq, #guide p').forEach(el => { if (!el.querySelector('code, a, kbd')) el.innerHTML = rich(el.innerHTML); });
   all('#guide .eq').forEach(el => el.childNodes.forEach(n => { if (n.nodeType === 3) { const s = document.createElement('span'); s.innerHTML = rich(n.data); n.replaceWith(s); } }));
 
-  let slot = 0, bombTarget = 2, history = [], lastSimTime = -1, onCover = true;
+  let slot = 0, bombTarget = 2, history = [], lastSimTime = -1;
   const ui = (clip, gain = 1) => audio.play(clip, { fixed: true, gain });
 
   /* ---------- sliders paint their own fill ---------- */
@@ -407,7 +410,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const b = document.createElement('button');
     b.dataset.type = key;
     b.innerHTML = `<canvas></canvas>${BODIES[key].name}`;
-    b.onclick = () => { cfg.slots[slot] = { type: key, massScale: 1 }; cfg.aims = [null, null, null]; rebuild(); };
+    b.onclick = () => { app.setWorld(slot, key); rebuild(); };
     $('picker').appendChild(b);
   }
   let pickerDrawn = false;
@@ -482,11 +485,9 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
 
   $('sMass').oninput = e => { cfg.slots[slot].massScale = +e.target.value; $('vMass').textContent = massText(BODIES[cfg.slots[slot].type].M * +e.target.value); };
   $('sMass').onchange = rebuild;
-  $('bEarths').onclick = () => { cfg.slots = [0, 1, 2].map(() => ({ type: 'earth', massScale: 1 })); cfg.aims = [null, null, null]; rebuild(); };
+  $('bEarths').onclick = () => { app.threeEarths(); rebuild(); };
   all('#modes button').forEach(b => b.onclick = () => {
-    cfg.mode = b.dataset.mode;
-    cfg.stagger = cfg.mode === 'staggered' ? Math.max(cfg.stagger, 5.5) : 0;
-    cfg.aims = [null, null, null];
+    app.setMode(b.dataset.mode);
     rebuild();
   });
 
@@ -572,19 +573,20 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   const syncPower = () => all('#powers button').forEach(q => q.setAttribute('aria-pressed', +q.dataset.power === sim.plasma.power));
   all('#powers button').forEach(p => p.onclick = () => { sim.plasma.power = +p.dataset.power; syncPower(); });
   function renderBomb() {
-    const list = sim.bodies.slice(0, 3);
-    if (bombTarget >= list.length) bombTarget = list.length - 1;
+    const list = app.standing();
+    if (!list.some(w => w.id === bombTarget) && list.length) bombTarget = list[list.length - 1].id;
     $('bombs').innerHTML = '';
-    list.forEach((b, i) => {
+    for (const w of list) {
       const p = document.createElement('button');
-      p.setAttribute('aria-pressed', i === bombTarget);
-      p.textContent = `${'ABC'[i]}: ${b.def.name}`;
-      p.disabled = sim.time > 0 && !sim.whole(b);
-      p.onclick = () => { bombTarget = i; renderBomb(); };
+      p.setAttribute('aria-pressed', w.id === bombTarget);
+      p.textContent = `${w.members.map(b => 'ABCDEFGHIJ'[b.id]).join('+')}: ${w.short}`;
+      p.onclick = () => { bombTarget = w.id; renderBomb(); };
       $('bombs').appendChild(p);
-    });
-    const b = list[bombTarget];
-    if (b) { const u = b.def.bindingJ * Math.pow(b.massScale, 5 / 3); put($('bombHint'), `Taking ${b.def.name} apart needs ${formatSci(u)} J, or ${formatSci(u / (2 * U.C * U.C))} kg of antimatter.`); }
+    }
+    const w = list.find(q => q.id === bombTarget), G = sim.settings.gravity;
+    $('bBomb').disabled = !w;
+    put($('bombHint'), !w ? 'Nothing is left in one piece, so there is no core to blow up.' : G <= 0 ? 'Gravity is off, so nothing holds a world together.'
+      : `Taking ${w.short === 'merged world' ? 'the merged world' : w.short} apart needs ${formatSci(w.bindingJ * G)} J, or ${formatSci(w.bindingJ * G / (2 * U.C * U.C))} kg of antimatter.`);
   }
   $('bBomb').onclick = () => { leaveCover(true); app.bomb(bombTarget); };
   for (const key of BODY_ORDER) $('spawnType').add(new Option(`${BODIES[key].name}, ${massText(BODIES[key].M)}`, key, key === 'earth', key === 'earth'));
@@ -657,7 +659,8 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     clearTimeout(storyTimer);
     storyTimer = setTimeout(() => $('story').classList.remove('show'), seconds * 1000);
   }
-  app.on('lost', ({ name, how }) => { if (how === 'eaten') caption(`The black hole eats ${name === 'merged world' ? 'the merged world' : name}`, 'Its tides pulled the world apart, and it is swallowing the pieces.', 6); });
+  app.on('lost', ({ name, how }) => { if (how === 'eaten') caption(`The black hole eats ${name === 'merged world' ? 'the merged world' : name}`, sim.settings.gravity > 0 ? 'Its tides pull a world apart before it swallows the pieces.' : 'Gravity is off, but whatever falls inside still never comes out.', 6); });
+  app.on('roll', () => { renderBomb(); renderWeapon(); });
   // a fresh start: nothing has happened yet, so no caption about the last crash
   app.on('loaded', () => { if (sim.time === 0) { $('story').classList.remove('show'); mostMomentum = 0; $('p-physics').scrollTop = 0; } });
   app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });
@@ -668,7 +671,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
 
   /* ---------- the cover: a real collision, stopped at its best moment ---------- */
   function showCover() {
-    Object.assign(cfg, { mode: 'double', approach: 5, angle: 11, dist: 3 });
+    Object.assign(cfg, { mode: 'double', turn: 0, approach: 5, angle: 11, dist: 3 });
     app.build(false);
     for (let i = 0; i < 900 && !sim.events.some(e => e.type === 'contact'); i++) sim.step(0.01);
     for (let i = 0; i < 9; i++) sim.step(0.01);
@@ -722,7 +725,10 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   app.on('ui', () => {
     if (onCover) return;
     // the full speed of one world seen from another, the same thing the impact speed measures
-    const both = pairs(), f = state.forecast, same = (p, q) => q && (q.id === undefined ? p.slot === q.slot : p.id === q.id), due = f && f.a && both.find(p => same(p.a, f.a) && same(p.b, f.b) || same(p.a, f.b) && same(p.b, f.a));
+    const both = pairs(), f = state.forecast, same = (p, q) => q && (q.slot === undefined ? p === q : p.slot === q.slot);
+    // the two whose meeting is forecast, unless you are holding an arrow: then that world and its nearest neighbor
+    const held = app.drag.mode === 'aim' && app.drag.body.lead.world, due = held ? both.filter(p => p.a === held || p.b === held).sort((p, q) => p.d - q.d)[0]
+      : f && f.a && both.find(p => same(p.a, f.a) && same(p.b, f.b) || same(p.a, f.b) && same(p.b, f.a));
     const met = due ? [due] : both, soon = met.filter(p => p.closing > 0), fast = l => Math.max(0, ...l.map(p => p.speed)) * U.V0_KMS;
     const parting = !sim.impact && !soon.length && sim.time > 0 && met.length > 0;
     const kms = sim.impact ? sim.impact.vKms : fast(parting || due ? met : soon);
@@ -739,23 +745,24 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     drawGround();
   });
   function pairs() {
-    const live = sim.bodies.filter(b => !b.destroyed && !b.absorbed), out = [];
+    const live = app.standing(), out = [];
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1;
-      out.push({ a, b, speed: Math.hypot(b.vx - a.vx, b.vy - a.vy), closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
+      out.push({ a, b, d, speed: Math.hypot(b.vx - a.vx, b.vy - a.vy), closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
     }
     return out;
   }
 
   function drawPhysics() {
     const f = state.forecast, hit = sim.impact;
-    const letterOf = b => 'ABC'[b.slot] || b.name, said = app.forecastText(hit || f);
+    const letterOf = b => (b.members ? b.members.map(m => 'ABC'[m.slot] || m.name).join('+') : 'ABC'[b.slot]) || b.name, said = app.forecastText(hit || f);
     $('impactTitle').textContent = stoppedBy ? 'The weapon hit' : hit ? 'The first impact' : f && f.a ? `What will happen: ${letterOf(f.a)} meets ${letterOf(f.b)}` : 'What will happen';
+    const bind = (name, J, ratio, a, b) => (isFinite(ratio) ? [[`${a} ${name} ${b}`, `${formatSci(J / ratio)} J`], ['The impact carries', `${times(ratio)} that`]] : []);      // with gravity off nothing binds a world
     const rows = stoppedBy ? stoppedBy.rows : hit ? [
       ['Speed', `${hit.vKms.toFixed(1)} km/s`], ...(sim.settings.gravity > 0 ? [['Compared with escape speed', `${hit.vOverVesc.toFixed(2)}×`]] : []), ['Off head-on by', `${Math.round(Math.asin(Math.min(1, hit.impact)) * 180 / Math.PI)}°`],
-      ['Energy', `${formatSci(hit.energyJ)} J`], [`To take ${hit.small.def.name} apart you need`, `${formatSci(hit.energyJ / hit.bindingRatio)} J`], ['The impact carries', `${times(hit.bindingRatio)} that`]
-    ] : f && f.vImp ? [['Speed at impact', `${f.vImp.toFixed(1)} km/s`], ['Off head-on by', `${Math.round(Math.asin(f.impact) * 180 / Math.PI)}°`], ['Energy', `${formatSci(f.energyJ)} J`], [`Needed to take ${f.small.name} apart`, `${formatSci(f.energyJ / f.ratio)} J`], ['The impact carries', `${times(f.ratio)} that`]] : [];
-    $('impactText').textContent = stoppedBy || !said.title ? '' : `${said.title}. ${said.detail}${rows.length ? ' Much of the energy turns into heat, so it takes several times the binding energy to scatter a world.' : ''}`;
+      ['Energy', `${formatSci(hit.energyJ)} J`], ...bind(hit.small.short, hit.energyJ, hit.bindingRatio, 'To take', 'apart you need')
+    ] : f && f.vImp ? [['Speed at impact', `${f.vImp.toFixed(1)} km/s`], ['Off head-on by', `${Math.round(Math.asin(f.impact) * 180 / Math.PI)}°`], ['Energy', `${formatSci(f.energyJ)} J`], ...bind(f.small.short || f.small.name, f.energyJ, f.ratio, 'Needed to take', 'apart')] : [];
+    $('impactText').textContent = stoppedBy || !said.title ? '' : `${said.title}. ${said.detail}${rows.length && sim.settings.gravity > 0 && sim.settings.elasticity < 0.5 && (hit || f).outcome !== 'SWALLOWED' ? ' Much of the energy turns into heat, so it takes several times the binding energy to scatter a world.' : ''}`;
     $('impactTable').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td class="measure">${rich(b)}</td></tr>`).join('');
 
     const r = app.readouts();
@@ -770,10 +777,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       const b = sim.bodies[i];
       if (!b) return;
       const air = b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? `, ${Math.round(b.atm * 100)}% of its air` : '';
-      row.lastElementChild.textContent = b.sinkingInto ? 'sunk in' : b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : app.groupOf(b).length > 1 ? 'merged' : `${Math.round(b.intact * 100)}% in one piece${air}`;
+      row.lastElementChild.textContent = STATE[b.state] || `${Math.round(b.intact * 100)}% in one piece${air}`;
       row.setAttribute('aria-pressed', app.cam.follow === b.id);
     });
   }
+  const STATE = { joined: 'merged', sinking: 'sunk in', swallowed: 'swallowed', eaten: 'eaten', blown: 'blown up', broken: 'in pieces' };
   const times = v => `${v >= 100 ? formatNum(v) : v >= 0.1 ? v.toFixed(1) : formatSci(v, 1)}×`;
 
   function arrow(c, x0, y0, x1, y1, w) {
@@ -787,7 +795,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   function drawMomentum(r) {
     const c = $('momentum').getContext('2d'), W = 736, H = 400;
     c.clearRect(0, 0, W, H);
-    const list = r.bodies.filter(b => !b.body.absorbed), pts = [[0, 0]];
+    const list = r.bodies.filter(b => b.body.M > 0).concat(r.holes), pts = [[0, 0]];
     for (const b of list) pts.push([pts[pts.length - 1][0] + b.px, pts[pts.length - 1][1] + b.py]);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), flat = Math.max(w, h, 1) * 0.12 > h;
@@ -805,7 +813,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       drawn++;
       const a = Math.atan2(y1 - y0, x1 - x0);
       c.save(); c.fillStyle = BLACK; c.font = `800 30px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('ABCDEFGHIJ'[b.body.id] || '+', (x0 + x1) / 2 + Math.sin(a) * 28, (y0 + y1) / 2 - Math.cos(a) * 28); c.restore();
+      c.fillText(b.hole ? 'hole' : 'ABCDEFGHIJ'[b.body.id] || '+', (x0 + x1) / 2 + Math.sin(a) * 28, (y0 + y1) / 2 - Math.cos(a) * 28); c.restore();
     });
     c.fillStyle = BLACK; c.font = `700 26px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     if (!drawn && list.length) c.fillText(list.length > 1 ? 'What is left is too small to draw.' : 'One world left, almost at rest.', W / 2, H / 2 + 20);
@@ -848,11 +856,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   const SKY = { earth: INK.blue, venus: '#f2c45c', mars: '#e3a27f', mercury: BLACK, moon: BLACK, jupiter: '#f8e6c4', saturn: '#f6d68a', uranus: '#9bdcdf', neptune: '#3568d8' };
   let groundUntil = 0;
   function drawGround() {
-    const me = sim.bodies[0], box = $('ground');
+    const me = sim.bodies[0] && sim.bodies[0].world, box = $('ground');
     let widest = 0;
     const seen = [];
-    if (me && !me.absorbed) for (const o of sim.bodies.slice(1)) {
-      if (o.destroyed || o.absorbed) continue;
+    if (me) for (const o of sim.worlds) {
+      if (o === me) continue;
       const d = Math.max(o.R * 1.001, Math.hypot(o.cx - me.cx, o.cy - me.cy) - me.R), angle = 2 * Math.asin(Math.min(1, o.R / d)) * 180 / Math.PI;
       widest = Math.max(widest, angle); seen.push({ o, d, angle });
     }
@@ -870,10 +878,10 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       weight = Math.max(0, weight) * sim.settings.gravity;
     }
     // nobody is left to look up once their world has been hit, torn apart or swallowed
-    const gone = sim.impacted || !me || me.destroyed || me.absorbed || me.intact < 0.5;
+    const gone = !me || me.met || !me.up || me.whole < 0.5;
     const looming = state.running && !gone && widest > 24;
     if (looming) groundUntil = state.time + 2.6;
-    if (!state.running && box.classList.contains('show')) groundUntil = state.time + 1;      // paused: leave it up to be read
+    if (!state.running && !gone && box.classList.contains('show')) groundUntil = state.time + 1;      // paused: leave it up to be read
     const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && (!pane || picture.clientWidth > 780);
     box.classList.toggle('show', show);
     if (!show) return;

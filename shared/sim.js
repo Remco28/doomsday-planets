@@ -10,6 +10,8 @@
   const MAX = 3200;
   const V0SQ = (U.V0_KMS * 1000) * (U.V0_KMS * 1000);
   const K_REP = 460, C_NORMAL = 18, C_SHEAR = 3.5, K_COH = 14;
+  const TICK = 0.0075;              // time moves in equal ticks, so the same set-up always ends the same way
+  const FINE = 340;                  // this many pieces any phone can follow
   const ROCHE_FACTOR = 2.44;
   const SPIN_SHOWN = 2.6;           // days are drawn this many times faster, or nobody would see them turn
   // Melting, boiling and ionisation soak up energy, so very hot matter warms ever more slowly
@@ -352,45 +354,72 @@
     return 'MERGER';
   }
 
+  /* The worlds here are flat, like plates seen from above, and a plate pulls harder along its own plane
+   * than a ball does: by 1 + 3/4 s²/d² and smaller terms, where s² is the mean square distance of its
+   * matter from its middle. Near contact that adds about a tenth to the energy, so the forecast counts it. */
+  const spreads = new Map();
+  function spreadOf(b) {
+    const key = b.def.key;
+    if (!spreads.has(key)) {
+      const t = buildTemplate(key, 1, 0.5);
+      let m = 0, two = 0, four = 0;
+      for (let i = 0; i < t.N; i++) { const q = (t.x[i] ** 2 + t.y[i] ** 2) / (t.R * t.R); m += t.mass[i]; two += t.mass[i] * q; four += t.mass[i] * q * q; }
+      spreads.set(key, [two / m, four / m]);
+    }
+    const [two, four] = spreads.get(key);
+    return [two * b.R ** 2, four * b.R ** 4];
+  }
+
   /* "What will happen?" before anything touches: lets the worlds fall as points, from where they are
-   * now, until the first two meet. Bodies need name, M, R, bindingJ, def, cx, cy, vx, vy. */
-  function forecast(bodies, G = 1, holes = []) {
-    const q = bodies.map(b => ({ b, M: b.M, R: b.R, x: b.cx, y: b.cy, vx: b.vx, vy: b.vy, ax: 0, ay: 0 }))
-      .concat(holes.map(h => ({ b: null, M: h.M, R: 0, x: h.x, y: h.y, vx: h.vx, vy: h.vy, ax: 0, ay: 0 })));
+   * now, until the first two meet. Bodies need name, M, R, bindingJ, def, cx, cy, vx, vy.
+   * If those two become one, it carries on with that one and says what a third world does (`then`). */
+  function forecast(bodies, G = 1, holes = [], deeper = true) {
+    const q = bodies.map(b => ({ b, s: spreadOf(b), M: b.M, R: b.R, x: b.cx, y: b.cy, vx: b.vx, vy: b.vy, ax: 0, ay: 0 }))
+      .concat(holes.map(h => ({ b: null, s: [0, 0], M: h.M, R: 0, x: h.x, y: h.y, vx: h.vx, vy: h.vy, ax: 0, ay: 0 })));
     const pull = () => {
       for (const p of q) p.ax = p.ay = 0;
       for (let i = 0; i < q.length; i++) for (let j = i + 1; j < q.length; j++) {
-        const a = q[i], b = q[j], dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy + 0.01, k = G / (d2 * Math.sqrt(d2));
+        const a = q[i], b = q[j], dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy + 0.01;
+        const k = G / (d2 * Math.sqrt(d2)) * (1 + 0.75 * (a.s[0] + b.s[0]) / d2 + 45 / 64 * (a.s[1] + b.s[1] + 4 * a.s[0] * b.s[0]) / (d2 * d2));
         a.ax += dx * k * b.M; a.ay += dy * k * b.M; b.ax -= dx * k * a.M; b.ay -= dy * k * a.M;
       }
     };
-    let closest = { gap: Infinity }, hit = null, second = null;
+    let closest = { gap: Infinity }, hit = null;
     pull();
-    for (let t = 0, n = 0; t < 60 && n < 20000; n++) {
+    for (let t = 0, n = 0; t < 60 && n < 20000 && !hit; n++) {
       let h = 0.05;
       for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
         const a = q[i], b = q[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), gap = d - a.R - b.R;
         if (gap < closest.gap) closest = { gap, a: a.b, b: b.b };
-        if (gap <= 0) {
-          const pair = { a: a.b, b: b.b, t, dx, dy, d, dvx: b.vx - a.vx, dvy: b.vy - a.vy };
-          if (!hit) hit = pair; else if (pair.a !== hit.a || pair.b !== hit.b) second = second || pair;
-        } else h = Math.min(h, Math.max(0.002, 0.1 * (gap + 0.05) / (Math.hypot(b.vx - a.vx, b.vy - a.vy) + 0.2)));
+        if (gap <= 0) hit = hit || { p: a, q: b, a: a.b, b: b.b, t, dx, dy, d, dvx: b.vx - a.vx, dvy: b.vy - a.vy };
+        else h = Math.min(h, Math.max(0.002, 0.1 * (gap + 0.05) / (Math.hypot(b.vx - a.vx, b.vy - a.vy) + 0.2)));
       }
-      if (second || (hit && t > hit.t + 0.35)) break;
+      if (hit) break;
       for (const p of q) { p.vx += p.ax * h / 2; p.vy += p.ay * h / 2; p.x += p.vx * h; p.y += p.vy * h; }
       pull();
       for (const p of q) { p.vx += p.ax * h / 2; p.vy += p.ay * h / 2; }
       t += h;
     }
-    if (!hit) return { outcome: 'MISS', gap: closest.gap, a: closest.a, b: closest.b };
+    if (!hit) return { outcome: 'MISS', gap: closest.gap, a: closest.a, b: closest.b, holes: holes.length };
     const { a, b } = hit, v = Math.hypot(hit.dvx, hit.dvy), vesc = Math.sqrt(2 * G * (a.M + b.M) / (a.R + b.R));
     const impact = Math.min(1, Math.abs(hit.dx * hit.dvy - hit.dy * hit.dvx) / (hit.d * v || 1));
     const small = a.M < b.M ? a : b, big = small === a ? b : a;
     const energyJ = 0.5 * a.M * b.M / (a.M + b.M) * U.M_EARTH_KG * (v * U.V0_KMS * 1000) ** 2;
-    return {
-      a, b, small, big, together: !!second, vImp: v * U.V0_KMS, vesc: vesc * U.V0_KMS, impact, energyJ,
-      ratio: energyJ / small.bindingJ, outcome: outcomeOf(a, b, vesc > 0 ? v / vesc : Infinity, impact)
+    const f = {
+      a, b, small, big, at: hit.t, vImp: v * U.V0_KMS, vesc: vesc * U.V0_KMS, impact, energyJ, holes: holes.length,
+      ratio: energyJ / (small.bindingJ * G), outcome: outcomeOf(a, b, vesc > 0 ? v / vesc : Infinity, impact)
     };
+    const other = q.find(p => p.b && p !== hit.p && p !== hit.q);
+    if (other && deeper && bodies.length === 3) {
+      f.third = other.b;
+      if (f.outcome === 'MERGER' || f.outcome === 'SWALLOWED') {
+        const { p, q: o } = hit, M = p.M + o.M, mix = k => (p[k] * p.M + o[k] * o.M) / M;
+        const one = { name: 'they', def: big.def, M, R: Math.cbrt(p.R ** 3 + o.R ** 3), bindingJ: big.bindingJ * Math.pow(M / big.M, 5 / 3), cx: mix('x'), cy: mix('y'), vx: mix('vx'), vy: mix('vy') };
+        f.then = forecast([one, { ...other.b, name: other.b.name, def: other.b.def, M: other.M, R: other.R, bindingJ: other.b.bindingJ, cx: other.x, cy: other.y, vx: other.vx, vy: other.vy }], G, [], false);
+        f.together = f.then.outcome !== 'MISS' && f.then.at < 0.35;
+      }
+    }
+    return f;
   }
 
   /* Where a scenario puts its worlds at the start, in the frame where the total momentum is zero */
@@ -404,7 +433,7 @@
     const vm = cfg.approach / U.V0_KMS;
     const ang = cfg.angle * Math.PI / 180;
     const D = cfg.dist;
-    const rot = cfg.rotate || 0, cr = Math.cos(rot), sr = Math.sin(rot);
+    const rot = (cfg.rotate || 0) + (cfg.turn || 0), cr = Math.cos(rot), sr = Math.sin(rot);
     const list = [];
     const put = (slot, x, y, vx, vy) => {
       const def = BODIES[slots[slot].type], k = slots[slot].massScale;
@@ -465,10 +494,11 @@
   /* ---------------- the simulation ---------------- */
 
   function create(options = {}) {
-    const detail = options.detail || 1;
+    const least = options.detail || 1;      // a phone gets coarser worlds, but only when a scene has too many pieces for it
+    let detail = least;
     const s = createStore();
     const sim = {
-      s, bodies: [], events: [],
+      s, bodies: [], worlds: [], events: [],
       settings: { gravity: 1, elasticity: 0.12 },
       time: 0, ke: 0, pe: 0, holePe: 0, peStart: 0, heat: 0, peakTemp: 288, peakSpeedKms: 0,
       impacted: false, rocheBreached: false, impact: null, minGap: Infinity, closest: Infinity, rocheRatio: Infinity,
@@ -477,9 +507,13 @@
       delivered: { x: 0, y: 0 },   // momentum brought in from outside (cannons, weapons, new worlds)
       detail, scale: 1
     };
+    const roll = Lab.worlds.create(sim);
     let touched = new Set();
     let swallow = null;
-    let gravityAge = 0;
+    let gravityAge = 0, owed = 0, effort = 0;
+    // chance, but the same chance every time a scene is loaded
+    let seed = 1;
+    const random = () => { seed = (seed + 0x6D2B79F5) | 0; let q = Math.imul(seed ^ seed >>> 15, 1 | seed); q = q + Math.imul(q ^ q >>> 7, 61 | q) ^ q; return ((q ^ q >>> 14) >>> 0) / 4294967296; };
     const perG = pe => (sim.settings.gravity > 0 ? pe / sim.settings.gravity : 0);
     // Gravity energy compared with the start: it goes below zero as things fall together
     const gravityEnergy = () => sim.pe + sim.holePe - sim.peStart * sim.settings.gravity;
@@ -498,10 +532,11 @@
       const id = sim.bodies.length;
       const who = slot >= 0 ? SLOTS[slot] : ROGUE;
       const start = s.n;
+      const turned = options.rotate || 0, tc = Math.cos(turned), ts = Math.sin(turned);      // a picture on its side has its particles on their side too, and so the same crash
       const spin = options.spin || 0;        // turning in the plane of the picture; the day itself is only drawn
       for (let k = 0; k < tpl.N; k++) {
         const i = s.n++;
-        const lx = tpl.x[k], ly = tpl.y[k];
+        const lx = tpl.x[k] * tc - tpl.y[k] * ts, ly = tpl.x[k] * ts + tpl.y[k] * tc;
         s.px[i] = x + lx; s.py[i] = y + ly;
         s.vx[i] = vx - spin * ly; s.vy[i] = vy + spin * lx;
         s.ax[i] = s.ay[i] = s.gx[i] = s.gy[i] = 0;
@@ -515,9 +550,9 @@
       const tris = Int32Array.from(tpl.tris, t => t + start);
       const universe = label || who.universe;
       const body = {
-        id, type: def.look || type, def, slot, massScale,
+        id, type: def.look || type, def, slot, massScale, short: def.name,
         name: `${def.name}-${universe}`, universe, sub: who.sub, accent: who.accent, rgb: who.rgb,
-        M: tpl.M, R: tpl.R, startM: tpl.M, rings: tpl.rings,
+        M: tpl.M, near: tpl.M, R: tpl.R, startM: tpl.M, rings: tpl.rings, bindingJ: def.bindingJ * Math.pow(massScale, 5 / 3),
         start, end: s.n, outerStart: start + tpl.ringStart[tpl.rings],
         tris, rest: tpl.rest, area: tpl.area, broken: new Uint8Array(tris.length / 3),
         cx: x, cy: y, vx, vy, angle: 0, spinPhase: 0, turn: spin, tilt: options.tilt === undefined ? def.tilt : options.tilt, day: options.day || def.spin, noRings: options.rings === false,
@@ -535,7 +570,7 @@
       for (const g of sim.bodies) {
         if (g.def.kind === 'rocky' || g.destroyed) continue;
         for (const small of sim.bodies) {
-          if (small === g || small.startM > 0.1 * g.startM) continue;
+          if (small === g || !Lab.worlds.devours(g, small)) continue;
           m[g.id * nb + small.id] = m[small.id * nb + g.id] = 1;
           any = true;
         }
@@ -550,13 +585,16 @@
       sim.impacted = false; sim.rocheBreached = false; sim.impact = null; sim.closest = Infinity;
       sim.plasma.active = false; sim.plasma.doom = false; sim.plasma.timer = 0;
       sim.holes = []; sim.delivered.x = 0; sim.delivered.y = 0;
-      touched = new Set(); sim.met = new Set();
+      touched = new Set(); sim.met = new Set(); reported = new Set();
+      seed = 1; gravityAge = owed = tracked = 0;
 
       const list = place(cfg, sim.settings.gravity);
+      const pieces = list.reduce((n, q) => n + buildTemplate(cfg.slots[q.slot].type, 1, 1).N, 0);
+      detail = sim.detail = pieces <= FINE ? 1 : least;      // the same pieces on both pages mean the same crash
       sim.scale = list.scale;
       for (const q of list) {
         const o = cfg.slots[q.slot];
-        addBody(o.type, o.massScale, q.cx, q.cy, q.vx, q.vy, q.slot, o);
+        addBody(o.type, o.massScale, q.cx, q.cy, q.vx, q.vy, q.slot, { ...o, rotate: (cfg.rotate || 0) + (cfg.turn || 0) });
       }
       refresh();
       sim.ke = 0;
@@ -578,15 +616,11 @@
       const p = sim.plasma;
       if (!p.active && !p.doom) return;
       let cx = 0, cy = 0, tm = 0;
-      for (const b of sim.bodies) {
-        if (b.destroyed || b.absorbed) continue;
-        cx += b.cx * b.M; cy += b.cy * b.M; tm += b.M;
-      }
+      for (const w of sim.worlds) { cx += w.cx * w.M; cy += w.cy * w.M; tm += w.M; }
       if (tm <= 0) return;
       cx /= tm; cy /= tm;
-      const prey = p.doom ? ramTarget() : null;
-      for (const b of sim.bodies) {
-        if (b.destroyed || b.absorbed) continue;
+      const [rammer, prey] = p.doom ? ramming() : [];
+      for (const b of sim.worlds) {
         let dx = b.cx - cx, dy = b.cy - cy;
         const d = Math.hypot(dx, dy) || 1;
         dx /= d; dy /= d;
@@ -595,15 +629,15 @@
         let tx = (dx * 0.85 - dy * 0.52) * a, ty = (dy * 0.85 + dx * 0.52) * a;
         if (p.doom) {
           // everyone is pushed inward; world B is steered straight at its nearest neighbor
-          const k = b.slot === 1 ? 2.1 : 0.45;
-          if (b.slot === 1 && prey) {
+          const k = b === rammer ? 2.1 : 0.45;
+          if (b === rammer) {
             const ex = prey.cx - b.cx, ey = prey.cy - b.cy, e = Math.hypot(ex, ey) || 1, u = b.vx - prey.vx, v = b.vy - prey.vy;
             const side = (u * -ey + v * ex) / e;           // cancel the sideways drift, or it would sail past
             dx = -ex / e - ey / e * Math.max(-1, Math.min(1, side)); dy = -ey / e + ex / e * Math.max(-1, Math.min(1, side));
           }
           tx = -dx * a * k; ty = -dy * a * k;
         }
-        for (let i = b.start; i < b.end; i++) {
+        for (const m of b.members) for (let i = m.start; i < m.end; i++) {
           s.ax[i] += tx; s.ay[i] += ty;
           if (s.alive[i]) { sim.delivered.x += s.mass[i] * tx * h; sim.delivered.y += s.mass[i] * ty * h; }
         }
@@ -655,21 +689,23 @@
       return q;
     }
 
-    /* Deposit a weapon's energy at a point on a world.
+    const partsOf = t => t.members || [t];      // a target is a world, or the loose pieces of one body
+    /* Deposit a weapon's energy at a point on a target.
      * (x, y) = where it hits, (dx, dy) = unit vector pointing into the planet.
      * speed = projectile speed in km/s (0 = pure explosion, no momentum). */
     const motion = (b, hit) => {        // motion energy as the target sees it
       let e = 0;
       const add = i => { e += 0.5 * s.mass[i] * ((s.vx[i] - b.vx) ** 2 + (s.vy[i] - b.vy) ** 2); };
-      for (let i = b.start; i < b.end; i++) if (s.alive[i]) add(i);
-      for (const [i] of hit) if (s.body[i] !== b.id) add(i);
+      const own = new Set(partsOf(b).map(q => q.id));
+      for (const q of partsOf(b)) for (let i = q.start; i < q.end; i++) if (s.alive[i]) add(i);
+      for (const [i] of hit) if (!own.has(s.body[i])) add(i);
       return e;
     };
     function strike(o) {
-      const b = sim.bodies[o.bodyId];
-      if (!b || b.absorbed) return null;
+      const b = o.target;
+      if (!b || !b.M) return null;
       const E = o.energyJ / U.E0_J;
-      const binding = b.def.bindingJ * Math.pow(b.massScale, 5 / 3);
+      const binding = b.bindingJ;
       const ratio = o.energyJ / binding;
       const sigma = b.R * Math.max(0.1, Math.min(1.2, 0.12 + 0.55 * Math.pow(ratio, 0.4)));
       const cx = o.x + o.dx * sigma * 0.35, cy = o.y + o.dy * sigma * 0.35;
@@ -697,18 +733,20 @@
       }
       // The explosion alone cannot change total momentum: spread the recoil over the target
       let tm = 0;
-      for (let i = b.start; i < b.end; i++) if (s.alive[i]) tm += s.mass[i];
-      if (tm > 0) for (let i = b.start; i < b.end; i++) if (s.alive[i]) { s.vx[i] -= mx / tm; s.vy[i] -= my / tm; }
+      for (const q of partsOf(b)) for (let i = q.start; i < q.end; i++) if (s.alive[i]) tm += s.mass[i];
+      if (tm > 0) for (const q of partsOf(b)) for (let i = q.start; i < q.end; i++) if (s.alive[i]) { s.vx[i] -= mx / tm; s.vy[i] -= my / tm; }
       if (o.speed > 0) {
         const p = 2 * E / (o.speed / U.V0_KMS);     // projectile momentum m v = 2E / v
         for (const [i, w] of hit) { s.vx[i] += o.dx * p * w / smw; s.vy[i] += o.dy * p * w / smw; }
         sim.delivered.x += o.dx * p; sim.delivered.y += o.dy * p;
       }
       sim.heat += Math.max(0, E - (motion(b, hit) - before));
-      if (b.atm > 0) b.atm *= Math.max(0, 1 - Math.min(1, 1.4 * Math.sqrt(ratio)));
-      addScar(b, o.x, o.y, b.def.kind === 'rocky' ? 90 * Math.pow(o.energyJ / U.CHICXULUB_J, 0.28) / (b.R * U.R_EARTH_KM) : 0.05 + 0.4 * Math.min(1, Math.pow(ratio, 0.25)));
+      for (const q of partsOf(b)) q.atm *= Math.max(0, 1 - Math.min(1, 1.4 * Math.sqrt(ratio)));
+      const bit = nearest(o.x, o.y), at = bit && partsOf(b).includes(bit.body) ? bit.body : partsOf(b)[0];
+      addScar(at, o.x, o.y, b.def.kind === 'rocky' ? 90 * Math.pow(o.energyJ / U.CHICXULUB_J, 0.28) / (b.R * U.R_EARTH_KM) : 0.05 + 0.4 * Math.min(1, Math.pow(ratio, 0.25)));
       sim.peakTemp = Math.max(sim.peakTemp, Math.min(40000, 2000 + 30000 * Math.min(1, ratio)));
-      return { body: b, ratio, energyJ: o.energyJ, binding };
+      const G = sim.settings.gravity;
+      return { body: b, ratio: G > 0 ? ratio / G : Infinity, energyJ: o.energyJ, binding: binding * G };
     }
 
     // Total momentum bookkeeping, in units of (Earth mass × 7.91 km/s)
@@ -731,6 +769,10 @@
       if (g.scars.length > 8) g.scars.shift();
     }
 
+    const gasAt = (g, x, y) => {
+      for (let k = g.start; k < g.end; k++) if (s.alive[k] && (s.px[k] - x) ** 2 + (s.py[k] - y) ** 2 < (2.2 * s.rad[k]) ** 2) return true;
+      return false;
+    };
     // A small body inside a giant: atmospheric drag, fireball, then absorbed
     function plunge(dt) {
       if (swallow === null) return;
@@ -746,6 +788,8 @@
             const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
             const d2 = dx * dx + dy * dy;
             if (d2 >= g.R * g.R) continue;
+            // a giant that has been torn up takes in only what really meets its gas, and only while it outweighs it
+            if (g.intact < 0.9 && (g.near < 4 * b.M || !gasAt(g, s.px[i], s.py[i]))) continue;
             const d = Math.sqrt(d2), depth = 1 - d / g.R;
             const rvx = s.vx[i] - g.vx, rvy = s.vy[i] - g.vy;
             const speed2 = rvx * rvx + rvy * rvy;
@@ -811,7 +855,8 @@
       if (rm > 0) for (let k = g.start; k < g.end; k++) { s.vx[k] -= rx / rm; s.vy[k] -= ry / rm; }
       s.alive[i] = 0; b.into = g;
       g.absorbedMass += m; g.M += m; b.M = Math.max(0, b.M - m);
-      addScar(g, s.px[i] + nx * g.R * 0.08, s.py[i] + ny * g.R * 0.08, 0.05 + 2.2 * Math.sqrt(m / g.M));
+      // one dark mark for each world that goes in, sized by that world and not by its crumbs
+      if (!b.marked) { b.marked = true; addScar(g, s.px[i] + nx * g.R * 0.08, s.py[i] + ny * g.R * 0.08, 0.08 + 0.8 * Math.pow(b.startM / g.startM, 0.25)); }
       if (sim.events.length < 60) {
         sim.events.push({ type: 'absorb', x: s.px[i], y: s.py[i], vx: g.vx, vy: g.vy, nx, ny, speed, mat: s.mat[i], temp: s.temp[i] });
       }
@@ -819,7 +864,6 @@
       for (let k = b.start; k < b.end; k++) left += s.alive[k];
       if (left === 0 && !b.absorbed) {
         b.absorbed = true;
-        sim.events.push({ type: 'swallowed', body: b, into: g });
       }
     }
 
@@ -843,7 +887,7 @@
           b.resting = (b.resting || 0) + dt;
           if (b.resting < 0.5) continue;
           b.sinkingInto = g;
-          sim.events.push({ type: 'sinking', body: b, into: g });
+          sim.events.push({ type: 'sinking', body: b, into: g, scraps: b.state === 'broken' });
         }
         const g = b.sinkingInto;
         if (g.destroyed || g.intact < 0.5) continue;
@@ -853,7 +897,7 @@
     function sinkIn(g, b, dt, G) {
       const { px, py, vx, vy, mass, alive } = s, reach = g.R * 2.2;
       b.sunkFor = (b.sunkFor || 0) + dt;
-      for (let f = 0; f < b.broken.length; f++) if (!b.broken[f] && Math.random() < dt * 1.2) b.broken[f] = 1;
+      for (let f = 0; f < b.broken.length; f++) if (!b.broken[f] && random() < dt * 1.2) b.broken[f] = 1;
       // how high the heap stands in each direction
       swell.fill(g.R);
       const dir = (x, y) => Math.floor((Math.atan2(y, x) / 6.2831853 + 1) * DIRS) % DIRS;
@@ -881,7 +925,7 @@
         const push = -Math.max(-1.5, Math.min(1.5, slope)) * grav * 1.4 * dt;
         vx[i] += -y / d * push; vy[i] += x / d * push;
         ix -= -y / d * push * mass[i]; iy -= x / d * push * mass[i];
-        if (d < g.R + s.rad[i] * 1.5 && Math.random() < dt / (s.mat[i] === 0 ? 0.9 : 2.2)) { drink(g, b, i, d, G); gone++; }
+        if (d < g.R + s.rad[i] * 1.5 && random() < dt / (s.mat[i] === 0 ? 0.9 : 2.2)) { drink(g, b, i, d, G); gone++; }
       }
       if (ix || iy) { let m = 0; for (let i = g.start; i < g.end; i++) if (alive[i]) m += mass[i]; for (let i = g.start; i < g.end; i++) { vx[i] += ix / m; vy[i] += iy / m; } }
       if (gone) { rebuildOrder(s); gravityAge = 1; }
@@ -946,10 +990,37 @@
       return b;
     }
 
-    /* Advance by up to `want` time units. Returns the time actually simulated
-     * (less than `want` when very fast impacts need tiny steps). */
-    function step(want, maxSub = 14) {
+    /* Move the clock on by `want`. Time is paid in whole ticks, and each tick depends only on how things
+     * stand, never on the speed of the computer. What is left over is owed to the next call (and drawn,
+     * see shown). `each` runs after every tick, and can stop the clock by returning false. */
+    function advance(want, each) {
       if (s.n === 0 || want <= 0) return 0;
+      const from = sim.time;
+      owed += want; effort = 0;
+      while (owed >= TICK - 1e-9 && effort < 14) {
+        const dt = tick();
+        owed -= dt;
+        if (each && each(dt) === false) { owed = 0; break; }
+      }
+      owed = Math.max(0, Math.min(owed, TICK));          // too much for this computer: the film runs slower, and ends the same
+      return sim.time - from;
+    }
+    /* Between two ticks, draw everything a little further along its path, then put it back exactly */
+    const kept = [new Float64Array(MAX), new Float64Array(MAX)];
+    function shown(draw) {
+      const n = s.n, h = owed, moved = [...sim.bodies, ...sim.worlds, ...sim.holes], was = moved.map(b => (b.rc ? [b.x, b.y] : [b.cx, b.cy])), time = sim.time;
+      if (h <= 0 || !time) return draw();
+      kept[0].set(s.px.subarray(0, n)); kept[1].set(s.py.subarray(0, n));
+      for (let i = 0; i < n; i++) { s.px[i] += s.vx[i] * h; s.py[i] += s.vy[i] * h; }
+      for (const b of moved) if (b.rc) { b.x += b.vx * h; b.y += b.vy * h; } else { b.cx += b.vx * h; b.cy += b.vy * h; }
+      sim.time += h;
+      try { draw(); } finally {
+        s.px.set(kept[0].subarray(0, n)); s.py.set(kept[1].subarray(0, n)); sim.time = time;
+        moved.forEach((b, i) => { if (b.rc) [b.x, b.y] = was[i]; else [b.cx, b.cy] = was[i]; });
+      }
+    }
+
+    function tick() {
       let mx = 0, my = 0, mm = 0;
       for (const b of sim.bodies) { mx += b.vx * b.M; my += b.vy * b.M; mm += b.M; }
       mx /= mm || 1; my /= mm || 1;
@@ -961,9 +1032,8 @@
         if (s.rad[i] < rmin) rmin = s.rad[i];
       }
       const hStable = Math.max(0.0012, Math.min(0.008, 0.55 * rmin / vmax, 2.4 * Math.sqrt(rmin / K_REP)));
-      let sub = Math.max(1, Math.ceil(want / hStable));
-      let total = want;
-      if (sub > maxSub) { sub = maxSub; total = sub * hStable; }
+      let sub = Math.max(1, Math.ceil(TICK / hStable)), total = TICK;
+      effort += sub;
       const h = total / sub, half = h * 0.5;
       const G = sim.settings.gravity;
       const opt = { elasticity: sim.settings.elasticity, swallow, nBodies: sim.bodies.length };
@@ -995,7 +1065,7 @@
           if (!alive[i]) continue;
           vx[i] += (ax[i] + gx[i]) * half; vy[i] += (ay[i] + gy[i]) * half;
         }
-        if (k + 1 < sub && justMet((k + 1) * h)) total = (k + 1) * h, sub = k + 1;
+        if (justMet((k + 1) * h) && k + 1 < sub) total = (k + 1) * h, sub = k + 1;
       }
       settle(total);
       sim.time += total;
@@ -1050,22 +1120,32 @@
 
     // A stray chip landing on a world is not a collision of worlds: both have to be mostly in one
     // piece, and close enough for their main bodies to touch (tides can stretch them a little)
-    const whole = b => !b.absorbed && !b.destroyed && b.intact > 0.3;
-    const worldsMeet = (a, b) => whole(a) && whole(b) &&
-      Math.hypot(a.cx - b.cx, a.cy - b.cy) < (a.R + b.R) * 1.25;
+    const TOUCH = 1.25;
+    const whole = w => !!w && w.up && w.whole > Lab.worlds.WHOLE;
+    const pairOf = key => [sim.bodies[Math.floor(key / 64)], sim.bodies[key % 64]];
+    // They meet when their edges do, which is the moment the forecast is about. Worlds stretched by tides
+    // can touch a little sooner; if they only brush like that, they meet where they come closest.
+    const meeting = (key, t) => {
+      const [p, q] = pairOf(key), a = p && p.world, b = q && q.world;
+      if (reported.has(key) || a === b || !whole(a) || !whole(b)) return null;
+      const u = a.vx - b.vx, v = a.vy - b.vy, x = a.cx - b.cx + u * t, y = a.cy - b.cy + v * t, d = Math.hypot(x, y) / (a.R + b.R);
+      return d <= 1 || (d < TOUCH && x * u + y * v >= 0) ? [a, b] : null;
+    };
 
     // End the step at the very moment two worlds touch. Otherwise a fast clock lets them sink into each
     // other and slow down first, and the same crash would be measured as a gentler one
     function justMet(t) {
-      for (const key of touched) {
-        const a = sim.bodies[Math.floor(key / 64)], b = sim.bodies[key % 64];
-        if (reported.has(key) || !a || !b || !whole(a) || !whole(b)) continue;
-        if (Math.hypot(a.cx - b.cx + (a.vx - b.vx) * t, a.cy - b.cy + (a.vy - b.vy) * t) < (a.R + b.R) * 1.25) return true;
+      const l = sim.worlds;
+      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+        const a = l[i], b = l[j];
+        if (Math.hypot(a.cx - b.cx + (a.vx - b.vx) * t, a.cy - b.cy + (a.vy - b.vy) * t) <= a.R + b.R) touched.add(Math.min(a.id, b.id) * 64 + Math.max(a.id, b.id));
       }
+      for (const key of touched) if (meeting(key, t)) return true;
       return false;
     }
 
     function onFirstContact(a, b) {
+      for (const p of a.members) for (const q of b.members) reported.add(Math.min(p.id, q.id) * 64 + Math.max(p.id, q.id));
       const dx = b.cx - a.cx, dy = b.cy - a.cy, dvx = b.vx - a.vx, dvy = b.vy - a.vy;
       const d = Math.hypot(dx, dy) || 1, v = Math.hypot(dvx, dvy) || 1e-6;
       const impact = Math.min(1, Math.abs(dx * dvy - dy * dvx) / (d * v));
@@ -1075,17 +1155,17 @@
       const small = a.startM < b.startM ? a : b;
       const info = {
         a, b, vKms: v * U.V0_KMS, vOverVesc: v / vesc, impact, energyJ,
-        small, bindingRatio: energyJ / (small.def.bindingJ * Math.pow(small.massScale, 5 / 3)), atmLoss: [],
-        outcome: outcomeOf(a, b, v / vesc, impact)
+        small, bindingRatio: energyJ / (small.bindingJ * sim.settings.gravity), atmLoss: [],
+        outcome: outcomeOf(a, b, v / vesc, impact), time: sim.time
       };
-      for (const [t, i] of [[a, b], [b, a]]) {
+      for (const [w, i] of [[a, b], [b, a]]) for (const t of w.members) {
         if (!t.def.atmosphere || !t.def.atmosphere.strippable || t.atm <= 0) continue;
-        const x = atmosphereLoss(t, i, impact, v / vesc);
+        const x = atmosphereLoss(w, i, impact, v / vesc);
         t.atm *= 1 - x;
         info.atmLoss.push({ body: t, x });
       }
       // a blow worth a few percent of a world's binding energy melts its whole surface (less if it only clips)
-      for (const t of [a, b]) t.sear = Math.max(t.sear, Math.min(1, energyJ * (1 - impact * impact) / (t.def.bindingJ * Math.pow(t.massScale, 5 / 3)) / 0.05));
+      for (const w of [a, b]) for (const t of w.members) t.sear = Math.max(t.sear, Math.min(1, energyJ * (1 - impact * impact) / w.bindingJ / 0.05));
       if (!sim.impact) sim.impact = info;
       sim.impacted = true;
       sim.events.push({ type: 'contact', info });
@@ -1125,7 +1205,6 @@
     function track(dt = 0) {
       tracked++;
       const { px, py, vx, vy, mass, alive, core, temp, body: owner } = s;
-      if (sim.time === 0) reported = new Set();
       for (const b of sim.bodies) {
         let sumT = 0, count = 0, M = 0, x = 0, y = 0, wx = 0, wy = 0, c = 0;
         for (let i = b.start; i < b.end; i++) {
@@ -1133,8 +1212,8 @@
           count++; sumT += temp[i]; M += mass[i];
           if (core[i]) { x += px[i]; y += py[i]; c++; }
         }
-        if (count === 0) { b.intact = 0; b.M = 0; continue; }
-        if (dt > 0 && b.intact < 0.6 && !b.destroyed && (tracked + b.id) % 12 === 0) recenter(b);
+        if (count === 0) { b.intact = b.M = b.near = 0; continue; }
+        if (dt > 0 && b.intact < 0.6 && !b.destroyed && (tracked + b.id) % 24 === 0) recenter(b);
         // Follow the main clump: start where it should be now, then settle onto nearby particles
         let gx = b.cx + b.vx * dt, gy = b.cy + b.vy * dt;
         if (dt === 0 && c > 0) { gx = x / c; gy = y / c; }
@@ -1158,12 +1237,12 @@
         b.M = M;
         b.avgTemp = sumT / count;
         const r2 = (b.R * 1.4) ** 2;
-        let inside = 0, cross = 0, dot = 0, L = 0, I = 0;
+        let inside = 0, near = 0, cross = 0, dot = 0, L = 0, I = 0;
         for (let i = b.start; i < b.end; i++) {
           if (!alive[i]) continue;
           const dx = px[i] - b.cx, dy = py[i] - b.cy;
           if (dx * dx + dy * dy <= r2) {
-            inside++;
+            inside++; near += mass[i];
             L += mass[i] * (dx * (vy[i] - b.vy) - dy * (vx[i] - b.vx)); I += mass[i] * (dx * dx + dy * dy);
           }
           if (core[i]) {
@@ -1171,7 +1250,7 @@
             dot += s.u[i] * dx + s.v[i] * dy;
           }
         }
-        b.intact = inside / (b.end - b.start);
+        b.intact = inside / (b.end - b.start); b.near = near;
         if (dot !== 0 || cross !== 0) b.angle = Math.atan2(cross, dot);
         if (I > 0) b.turn = L / I;          // how fast it is really turning in the plane of the picture
         b.spinPhase += dt * Math.hypot(b.day, b.def.kind === 'rocky' ? 0 : b.turn) * SPIN_SHOWN;
@@ -1199,14 +1278,13 @@
         }
       }
 
+      roll.update(dt);
       let gap = Infinity, roche = Infinity, speed = 0;
-      const list = sim.bodies;
+      const list = sim.worlds;
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
-        if (a.destroyed || a.absorbed) continue;
         for (let j = i + 1; j < list.length; j++) {
           const b = list[j];
-          if (b.destroyed || b.absorbed) continue;
           const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
           gap = Math.min(gap, d - a.R - b.R);
           // the closest these two came during the step: a fast pass can begin and end between two pictures
@@ -1226,16 +1304,12 @@
         sim.events.push({ type: 'roche' });
       }
       for (const key of touched) {
-        if (reported.has(key)) continue;
-        const a = list[Math.floor(key / 64)], b = list[key % 64];
-        if (!a || !b) continue;
-        sim.met.add(a.id); sim.met.add(b.id);
-        if (!worldsMeet(a, b)) {
-          if (!whole(a) || !whole(b)) sim.impacted = true;      // debris is landing, so count where it goes
-          continue;
-        }
-        reported.add(key);
-        onFirstContact(a, b);
+        const [p, q] = pairOf(key);
+        if (!p || !q || reported.has(key) || p.world === q.world) continue;
+        sim.met.add(p.id); sim.met.add(q.id);
+        const pair = meeting(key, 0);
+        if (pair) onFirstContact(...pair);
+        else if (!whole(p.world) || !whole(q.world)) sim.impacted = true;      // debris is landing, so count where it goes
       }
       touched.clear();
     }
@@ -1246,11 +1320,12 @@
       const { px, py, vx, vy, mass, alive, body, n } = s;
       const G = sim.settings.gravity, none = { falling: 0, orbit: 0, escaped: 0, waiting: [], coming: [], apart: null, core: 0, coreR: 0 };
       const met = b => sim.met.has(b.id) || b.destroyed;
-      const waiting = sim.bodies.filter(b => !met(b) && !b.absorbed);
+      const waiting = sim.worlds.filter(w => !w.met);
       let total = 0, big = null;
       for (let i = 0; i < n; i++) if (alive[i] && met(sim.bodies[body[i]])) total += mass[i];
       if (!sim.impacted || total <= 0) return { ...none, merged: 100, total, waiting };
-      for (const b of sim.bodies) if (met(b) && !b.destroyed && !b.absorbed && (!big || b.M > big.M)) big = b;
+      for (const w of sim.worlds) if (w.met && (!big || w.M > big.M)) big = w;
+      if (!big) for (const b of sim.bodies) if (met(b) && !b.destroyed && b.M > 0 && (!big || b.M > big.M)) big = b;      // only wreckage: its biggest clump
       if (!big) return { ...none, merged: 0, escaped: 100, total, waiting };
       let cx = big.cx, cy = big.cy, cvx = big.vx, cvy = big.vy, Mc = big.M, grow = 1;
       for (let it = 0; it < 3; it++) {
@@ -1273,8 +1348,9 @@
         return e < 0 && -mu / (2 * e) * (1 - Math.sqrt(Math.max(0, 1 + 2 * e * h * h / (mu * mu)))) > R + b.R;
       };
       // a whole world still on its way in has only been touched by spray: it is neither merged nor lost yet
-      const coming = sim.bodies.filter(b => b !== big && met(b) && whole(b) && Math.hypot(b.cx - cx, b.cy - cy) > 1.35 * (R + b.R) && (b.cx - cx) * (b.vx - cvx) + (b.cy - cy) * (b.vy - cvy) < 0 && !circling(b));
-      for (const b of coming) for (let i = b.start; i < b.end; i++) if (alive[i]) total -= mass[i];
+      const coming = sim.worlds.filter(b => b !== big && b.met && whole(b) && Math.hypot(b.cx - cx, b.cy - cy) > 1.35 * (R + b.R) && (b.cx - cx) * (b.vx - cvx) + (b.cy - cy) * (b.vy - cvy) < 0 && !circling(b));
+      const late = new Set(coming.flatMap(w => w.members));
+      for (const b of late) for (let i = b.start; i < b.end; i++) if (alive[i]) total -= mass[i];
       // matter heaped on the main body, touching it and turning with it, is part of it and not "in orbit"
       let L = 0, I = 0;
       const inner = new Uint8Array(n), stack = [], open = [];
@@ -1301,7 +1377,7 @@
       }
       let merged = 0, falling = 0, orbit = 0;
       for (let i = 0; i < n; i++) {
-        if (!alive[i] || !met(sim.bodies[body[i]]) || coming.includes(sim.bodies[body[i]])) continue;
+        if (!alive[i] || !met(sim.bodies[body[i]]) || late.has(sim.bodies[body[i]])) continue;
         const x = px[i] - cx, y = py[i] - cy, u = vx[i] - cvx, v = vy[i] - cvy, d = Math.hypot(x, y);
         if (inner[i] === 1) { merged += mass[i]; continue; }
         const e = 0.5 * (u * u + v * v) - GM / d;
@@ -1311,8 +1387,8 @@
       }
       // a second world still whole and clear of the first: did it get away, or will it be back?
       let apart = null;
-      for (const b of sim.bodies) {
-        if (b === big || coming.includes(b) || !met(b) || !whole(b) || (apart && apart.body.M > b.M)) continue;
+      for (const b of sim.worlds) {
+        if (b === big || coming.includes(b) || !b.met || !whole(b) || (apart && apart.body.M > b.M)) continue;
         const d = Math.hypot(b.cx - cx, b.cy - cy);
         if (d < 1.35 * (R + b.R)) continue;
         apart = { body: b, gone: 0.5 * ((b.vx - cvx) ** 2 + (b.vy - cvy) ** 2) - G * (Mc + b.M) / d >= 0 };
@@ -1321,43 +1397,45 @@
       return { merged: mp, falling: fp, orbit: op, escaped: Math.max(0, 100 - mp - fp - op), total, waiting, coming, apart, big, core: merged, coreR: Rz };
     }
 
-    function detonate(id) {
-      const b = sim.bodies[id];
-      if (!b || !whole(b)) return null;      // no core left to set off
-      b.destroyed = true; b.atm = 0;
-      const vesc = Math.sqrt(2 * Math.max(0.3, sim.settings.gravity) * b.M / b.R);
+    function detonate(w) {
+      if (!whole(w)) return null;      // no core left to set off
+      const vesc = Math.sqrt(2 * Math.max(0.3, sim.settings.gravity) * w.M / w.R);
       // Only what is still around the core feels it; pieces thrown clear earlier are out of reach
       const near = [];
       let tm = 0, mx = 0, my = 0;
-      for (let i = b.start; i < b.end; i++) {
-        if (!s.alive[i] || Math.hypot(s.px[i] - b.cx, s.py[i] - b.cy) > b.R * 1.6) continue;
-        near.push(i);
-        tm += s.mass[i]; mx -= s.mass[i] * s.vx[i]; my -= s.mass[i] * s.vy[i];
+      for (const b of w.members) {
+        b.destroyed = true; b.atm = 0; b.broken.fill(1);
+        for (let i = b.start; i < b.end; i++) {
+          if (!s.alive[i] || Math.hypot(s.px[i] - w.cx, s.py[i] - w.cy) > w.R * 1.6) continue;
+          near.push(i);
+          tm += s.mass[i]; mx -= s.mass[i] * s.vx[i]; my -= s.mass[i] * s.vy[i];
+        }
       }
       for (const i of near) {
-        const dx = s.px[i] - b.cx, dy = s.py[i] - b.cy, r = Math.hypot(dx, dy) || 0.01;
-        const f = vesc * 2.0 * (0.65 + 0.75 * r / b.R + Math.random() * 0.35);
+        const dx = s.px[i] - w.cx, dy = s.py[i] - w.cy, r = Math.hypot(dx, dy) || 0.01;
+        const f = vesc * 2.0 * (0.65 + 0.75 * r / w.R + random() * 0.35);
         s.vx[i] += dx / r * f; s.vy[i] += dy / r * f;
-        s.temp[i] = 9000 + Math.random() * 9000;
+        s.temp[i] = 9000 + random() * 9000;
       }
       for (const i of near) { mx += s.mass[i] * s.vx[i]; my += s.mass[i] * s.vy[i]; }
       for (const i of near) { s.vx[i] -= mx / tm; s.vy[i] -= my / tm; }
-      b.broken.fill(1);
-      sim.heat += b.def.bindingJ * Math.pow(b.massScale, 5 / 3) / U.E0_J;
+      sim.heat += w.bindingJ / U.E0_J;
       sim.peakTemp = Math.max(sim.peakTemp, 18000);
-      sim.events.push({ type: 'detonate', body: b, x: b.cx, y: b.cy });
-      return b;
+      sim.events.push({ type: 'detonate', world: w, x: w.cx, y: w.cy });
+      roll.update(0);
+      return w;
     }
 
-    function ramTarget() {
-      const b = sim.bodies.find(q => q.slot === 1);
-      if (!b || !whole(b)) return null;
+    // Sabotage throws world B (or whatever B has become part of) at its nearest neighbor
+    function ramming() {
+      const first = sim.bodies.find(q => q.slot === 1), b = first && first.world;
+      if (!whole(b)) return [];
       let best = null, near = Infinity;
-      for (const q of sim.bodies) {
+      for (const q of sim.worlds) {
         const d = Math.hypot(q.cx - b.cx, q.cy - b.cy) - q.R;
         if (q !== b && whole(q) && d < near) { near = d; best = q; }
       }
-      return best;
+      return best ? [b, best] : [];
     }
 
     function fire(doom) {
@@ -1367,31 +1445,31 @@
     }
 
     function spawn(type, x, y, vx, vy) {
+      detail = least;
       const b = addBody(type, 1, x, y, vx, vy, -1, {}, `X${sim.bodies.length + 1}`);
-      if (b) { const was = sim.pe; sim.delivered.x += b.M * vx; sim.delivered.y += b.M * vy; refresh(); sim.peStart += perG(sim.pe - was); }
+      if (b) { const was = sim.pe; sim.delivered.x += b.M * vx; sim.delivered.y += b.M * vy; refresh(); track(); sim.peStart += perG(sim.pe - was); }
       return b;
     }
 
     function topSpeed() {
       let v = 0;
-      for (const a of sim.bodies) for (const b of sim.bodies) if (b.id > a.id) v = Math.max(v, Math.hypot(a.vx - b.vx, a.vy - b.vy) * U.V0_KMS);
+      for (const a of sim.worlds) for (const b of sim.worlds) if (b.id > a.id) v = Math.max(v, Math.hypot(a.vx - b.vx, a.vy - b.vy) * U.V0_KMS);
       return v;
     }
-    function aim(id, vx, vy) {
-      const b = sim.bodies[id];
-      if (!b || b.destroyed) return;
-      const dvx = vx - b.vx, dvy = vy - b.vy;
-      for (let i = b.start; i < b.end; i++) {
-        s.vx[i] += dvx; s.vy[i] += dvy;
+    function aim(w, vx, vy) {
+      const dvx = vx - w.vx, dvy = vy - w.vy;
+      for (const b of w.members) {
+        for (let i = b.start; i < b.end; i++) { s.vx[i] += dvx; s.vy[i] += dvy; }
+        b.vx += dvx; b.vy += dvy;
       }
-      b.vx = vx; b.vy = vy;
+      w.vx = vx; w.vy = vy;
       // before the start the top speed is simply what the arrows say
       if (sim.time === 0) sim.peakSpeedKms = topSpeed(); else sim.peakSpeedKms = Math.max(sim.peakSpeedKms, topSpeed());
     }
 
-    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, ramTarget, spawn, aim, refresh, skipAhead, addMoon, strike, addHole, momentum, gravityEnergy });
+    Object.assign(sim, { whole, nearest, load, advance, step: want => advance(want), shown, ahead: () => owed, fate, detonate, fire, ramming, spawn, aim, refresh, skipAhead, addMoon, strike, addHole, momentum, gravityEnergy });
     return sim;
   }
 
-  Lab.sim = { create, forecast, place, outcomeOf, atmosphereLoss, buildTemplate, ROCHE_FACTOR, MAX };
+  Lab.sim = { create, forecast, place, outcomeOf, atmosphereLoss, buildTemplate, ROCHE_FACTOR, MAX, TICK };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -848,7 +848,7 @@
       for (const b of sim.bodies) {
         const own = b.type === 'earth' ? MATS[2] : inks[b.type][b.type === 'jupiter' || b.type === 'saturn' ? 1 : 0];
         // a world melted through but still whole is a round drop, not the hexagon its particles sit in
-        if (b.def.kind === 'rocky' && !b.destroyed && !b.absorbed && b.intact > 0.95 && b.avgTemp > 4000) for (let k = 0; k < 30; k++) {
+        if (b.def.kind === 'rocky' && b.state !== 'blown' && b.intact > 0.95 && b.avgTemp > 4000) for (let k = 0; k < 30; k++) {
           const a = k * 0.20944;
           addField(b.cx + Math.cos(a) * b.R * 0.8, b.cy + Math.sin(a) * b.R * 0.8, b.R * 0.13, heatOf(b.avgTemp), C.red, 0.3);
         }
@@ -928,7 +928,7 @@
       ringGrains(false);
       for (const b of sim.bodies) {
         const air = b.def.atmosphere;
-        if (!air || !air.strippable || b.destroyed || b.absorbed || b.intact < 0.35 || b.atm < 0.03 || scorch(b, sim.time) > 0.3) continue;
+        if (!air || !air.strippable || b.state === 'blown' || b.intact < 0.35 || b.atm < 0.03 || scorch(b, sim.time) > 0.3) continue;
         mark(AIR, b.cx, b.cy, 0, 0, b.R + 8.5 * px, b.type === 'earth' ? MATS[3] : inks[b.type][0], b.atm * (0.4 + 0.6 * b.intact), 0, b.id * 0.13);
       }
       flush(view);

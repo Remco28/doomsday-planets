@@ -419,7 +419,7 @@
       put(1, half, 0, -vx, -vy);
     } else if (mode === 'binary') {
       const mA = mass(0), mC = mass(2);
-      const sep = 1.6 * (radius(0) + radius(2));
+      const sep = 1.45 * (radius(0) + radius(2));
       const mBin = mA + mC;
       const rA = sep * mC / mBin, rC = sep * mA / mBin;
       const vOrb = Math.sqrt(G * mBin / sep);
@@ -584,6 +584,7 @@
       }
       if (tm <= 0) return;
       cx /= tm; cy /= tm;
+      const prey = p.doom ? ramTarget() : null;
       for (const b of sim.bodies) {
         if (b.destroyed || b.absorbed) continue;
         let dx = b.cx - cx, dy = b.cy - cy;
@@ -593,7 +594,13 @@
         const a = Math.min(12, p.power / b.M);
         let tx = (dx * 0.85 - dy * 0.52) * a, ty = (dy * 0.85 + dx * 0.52) * a;
         if (p.doom) {
+          // everyone is pushed inward; world B is steered straight at its nearest neighbor
           const k = b.slot === 1 ? 2.1 : 0.45;
+          if (b.slot === 1 && prey) {
+            const ex = prey.cx - b.cx, ey = prey.cy - b.cy, e = Math.hypot(ex, ey) || 1, u = b.vx - prey.vx, v = b.vy - prey.vy;
+            const side = (u * -ey + v * ex) / e;           // cancel the sideways drift, or it would sail past
+            dx = -ex / e - ey / e * Math.max(-1, Math.min(1, side)); dy = -ey / e + ex / e * Math.max(-1, Math.min(1, side));
+          }
           tx = -dx * a * k; ty = -dy * a * k;
         }
         for (let i = b.start; i < b.end; i++) {
@@ -733,7 +740,7 @@
         g.cx += g.vx * dt; g.cy += g.vy * dt;
         let ix = 0, iy = 0, absorbedAny = false;
         for (const b of sim.bodies) {
-          if (!swallow[g.id * nb + b.id]) continue;
+          if (!swallow[g.id * nb + b.id] || b.startM > g.startM) continue;      // the small one goes into the big one, never the other way
           for (let i = b.start; i < b.end; i++) {
             if (!s.alive[i]) continue;
             const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
@@ -802,7 +809,7 @@
         }
       }
       if (rm > 0) for (let k = g.start; k < g.end; k++) { s.vx[k] -= rx / rm; s.vy[k] -= ry / rm; }
-      s.alive[i] = 0;
+      s.alive[i] = 0; b.into = g;
       g.absorbedMass += m; g.M += m; b.M = Math.max(0, b.M - m);
       addScar(g, s.px[i] + nx * g.R * 0.08, s.py[i] + ny * g.R * 0.08, 0.05 + 2.2 * Math.sqrt(m / g.M));
       if (sim.events.length < 60) {
@@ -988,6 +995,7 @@
           if (!alive[i]) continue;
           vx[i] += (ax[i] + gx[i]) * half; vy[i] += (ay[i] + gy[i]) * half;
         }
+        if (k + 1 < sub && justMet((k + 1) * h)) total = (k + 1) * h, sub = k + 1;
       }
       settle(total);
       sim.time += total;
@@ -1045,6 +1053,17 @@
     const whole = b => !b.absorbed && !b.destroyed && b.intact > 0.3;
     const worldsMeet = (a, b) => whole(a) && whole(b) &&
       Math.hypot(a.cx - b.cx, a.cy - b.cy) < (a.R + b.R) * 1.25;
+
+    // End the step at the very moment two worlds touch. Otherwise a fast clock lets them sink into each
+    // other and slow down first, and the same crash would be measured as a gentler one
+    function justMet(t) {
+      for (const key of touched) {
+        const a = sim.bodies[Math.floor(key / 64)], b = sim.bodies[key % 64];
+        if (reported.has(key) || !a || !b || !whole(a) || !whole(b)) continue;
+        if (Math.hypot(a.cx - b.cx + (a.vx - b.vx) * t, a.cy - b.cy + (a.vy - b.vy) * t) < (a.R + b.R) * 1.25) return true;
+      }
+      return false;
+    }
 
     function onFirstContact(a, b) {
       const dx = b.cx - a.cx, dy = b.cy - a.cy, dvx = b.vx - a.vx, dvy = b.vy - a.vy;
@@ -1319,6 +1338,17 @@
       return b;
     }
 
+    function ramTarget() {
+      const b = sim.bodies.find(q => q.slot === 1);
+      if (!b || !whole(b)) return null;
+      let best = null, near = Infinity;
+      for (const q of sim.bodies) {
+        const d = Math.hypot(q.cx - b.cx, q.cy - b.cy) - q.R;
+        if (q !== b && whole(q) && d < near) { near = d; best = q; }
+      }
+      return best;
+    }
+
     function fire(doom) {
       const p = sim.plasma;
       p.active = !doom; p.doom = doom;
@@ -1342,7 +1372,7 @@
       b.vx = vx; b.vy = vy;
     }
 
-    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, spawn, aim, refresh, skipAhead, addMoon, strike, addHole, momentum, gravityEnergy });
+    Object.assign(sim, { whole, nearest, load, step, fate, detonate, fire, ramTarget, spawn, aim, refresh, skipAhead, addMoon, strike, addHole, momentum, gravityEnergy });
     return sim;
   }
 

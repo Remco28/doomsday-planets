@@ -144,7 +144,7 @@
       ringSystem: { count: 260, bands: [[1.63, 1.68, 0.4, [128, 140, 150]], [1.98, 2.03, 0.75, [150, 164, 176]]] },
       layers: [
         { name: 'Rocky core',                mat: 6, to: 0.20, rho: 9000, simTo: 0.24 },
-        { name: 'Water/ammonia/methane ice', mat: 3, to: 0.75, rho: 1900, simTo: 0.76 },
+        { name: 'Water, ammonia and methane ice', mat: 3, to: 0.75, rho: 1900, simTo: 0.76 },
         { name: 'H₂ + He + methane',         mat: 4, to: 1.0,  rho: 420,  simTo: 1.1 }
       ],
       fact: 'Tipped 98°, probably by an ancient giant impact.',
@@ -156,7 +156,7 @@
       atmosphere: { color: [110, 165, 255], thickness: 0.09, density: 0.85, strippable: false, note: 'Fastest winds of any planet' },
       layers: [
         { name: 'Rocky core',                mat: 6, to: 0.25, rho: 9000, simTo: 0.26 },
-        { name: 'Water/ammonia/methane ice', mat: 3, to: 0.80, rho: 2200, simTo: 0.78 },
+        { name: 'Water, ammonia and methane ice', mat: 3, to: 0.80, rho: 2200, simTo: 0.78 },
         { name: 'H₂ + He + methane',         mat: 4, to: 1.0,  rho: 500,  simTo: 1.1 }
       ],
       fact: 'An “ice giant”: its bulk is hot, dense fluid water, ammonia and methane.',
@@ -225,14 +225,14 @@
       desc: 'A and B smash first, then C plows into the molten wreckage.', mode: 'staggered', approach: 5.5, angle: 6, stagger: 5.5, dist: 6.4 },
     { id: 'classic2',  group: 'move', key: '3', name: 'Classic 2-World Incursion', tag: '2 Worlds', tagClass: 'double',
       desc: 'A vs B head-on. The cleanest test of tides and impact physics.', mode: 'double', approach: 3.5, angle: 0, stagger: 0, dist: 7.5 },
-    { id: 'grazing',   group: 'move', key: '4', name: 'Grazing Moon-Maker', tag: 'Oblique', tagClass: 'chaos',
-      desc: 'Glancing blows shear off glowing arms. Some of it can stay in orbit.', mode: 'triple', approach: 4.0, angle: 18, stagger: 2.0, dist: 7.5 },
+    { id: 'grazing',   group: 'move', key: '4', name: 'Glancing Blows', tag: 'Scrape', tagClass: 'chaos',
+      desc: 'Off-center hits. They scrape past each other, melt along one side and fly on.', mode: 'triple', approach: 8.0, angle: 20, stagger: 2.0, dist: 7.5 },
     { id: 'slingshot', group: 'move', key: '5', name: '3-Body Tidal Slingshot', tag: 'Chaos', tagClass: 'chaos',
       desc: 'Three Earths, and nothing touches. Gravity alone swings them onto new paths.', mode: 'triple', approach: 5.0, angle: 24, stagger: 0, dist: 7.6 },
     { id: 'binary',    group: 'move', key: '6', name: 'Binary Pair + Rogue Third', tag: '2+1 Orbit', tagClass: 'chaos',
-      desc: 'A and C dance in orbit while B plunges in at high speed.', mode: 'binary', approach: 10.5, angle: 14, stagger: 0, dist: 8.2 },
+      desc: 'A and C swing around each other until B plunges in at high speed.', mode: 'binary', approach: 10.5, angle: 14, stagger: 0, dist: 12 },
     { id: 'defense',   group: 'move', key: '7', name: 'Plasma Deflection Challenge', tag: 'Reed Plan', tagClass: 'tech',
-      desc: 'A slow drift. Fire the cannons (P) early and try to save all three.', mode: 'triple', approach: 1.0, angle: 12, stagger: 0, dist: 8.8 },
+      desc: 'A slow drift. Fire the cannons (P) early and try to save all three.', goal: 'SAVE ALL THREE! OPEN ZAP, THEN PUSH APART.', mode: 'triple', approach: 1.0, angle: 12, stagger: 0, dist: 8.8 },
 
     { id: 'theia',     group: 'story', key: '8', name: 'Birth of the Moon', tag: 'Theia', tagClass: 'story',
       desc: 'Theia, a bit heavier than Mars, clips the fast-spinning young Earth. Most of it sinks in. A little rubble stays in orbit, and that becomes the Moon.', mode: 'double',

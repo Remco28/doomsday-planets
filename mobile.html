@@ -12,6 +12,10 @@
   html, body { height: 100%; overflow: hidden; background: #050816; overscroll-behavior: none; }
   body { font-family: ui-monospace, Menlo, Consolas, monospace; color: #fff; user-select: none; -webkit-user-select: none; display: grid; place-items: center; }
   button, a { font: inherit; color: inherit; border: none; background: none; cursor: pointer; text-decoration: none; touch-action: manipulation; }
+  /* a sideways swipe on the casing must not turn into the browser's "back" */
+  .device { touch-action: none; }
+  .device button, .device a { touch-action: none; }
+  .sheet-b, .sheet-b button, .sheet-b .row, .sheet-b input { touch-action: pan-y; }
   button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #ffee8a; outline-offset: 2px; }
   canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; pointer-events: none; flex: none; }
 
@@ -70,6 +74,7 @@
   .sheet.show { display: flex; }
   .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 10px; background: #24378c; }
   .x { background: #e8402a; border: 3px solid #0b1030; width: 40px; height: 40px; display: grid; place-items: center; }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
   .sheet-b { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 8px 12px; display: flex; flex-direction: column; gap: 12px; }
   .row { display: flex; gap: 6px; align-items: stretch; }
   .row > * { flex: 1; min-width: 0; }
@@ -331,7 +336,8 @@
     insets: () => {
       const s = $('sheet'), side = sheet && s.offsetWidth < screen.clientWidth - 4;
       const a = $('alert'), shown = upright() && !sheet && a.classList.contains('show');
-      return { left: 4, right: side ? s.offsetWidth + 4 : 4, top: shown ? a.offsetTop + a.offsetHeight + 16 : 64, bottom: sheet && !side ? s.offsetHeight + 4 : 20 };
+      return { left: 4, right: side ? s.offsetWidth + 4 : 4, top: !sheet && upright() && sim.time === 0 ? 132 : shown ? a.offsetTop + a.offsetHeight + 16 : 64,      // before launch the card's room is always kept, so the arrows never move under a finger
+        bottom: sheet && !side ? s.offsetHeight + 4 : 20 };
     },
     skin: { outline: '#050816', arrowWidth: 4, handle: '#ffffff',  aim: '#ff8126', aimText: '#ffc23a', hole: '#b06ae0' },
     drawText(ctx, str, x, y, color) {
@@ -409,6 +415,7 @@
   let alertTimer = null, alertHold = 0;
   const mood = m => { $('device').classList.toggle('mood-watch', m === 'watch'); $('device').classList.toggle('mood-alarm', m === 'alarm'); };
   function alertBox(title, sub, bad, ms = 3400, priority = false, pic = 'ping', quiet = false) {
+    if (sheet === 'freeze') return;            // nothing may cover a frozen crash
     if (!priority && performance.now() < alertHold) return;
     if (priority) alertHold = performance.now() + 2200;
     const box = $('alert'), width = (box.clientWidth || screen.clientWidth - 18) - 16 - 9 - 30;
@@ -420,15 +427,17 @@
     alertTimer = setTimeout(() => box.classList.remove('show'), ms);
   }
   const place = () => (sim.bodies[0] ? sim.bodies[0].name : '????');
+  const goal = () => (PRESETS.find(p => p.id === cfg.preset) || {}).goal;
 
-  app.on('banner', ({ title, sub, tone }) => {
+  app.on('banner', ({ title, sub, tone, where, miss, clear }) => {
     if (title === 'DOOM SABOTAGE') title = 'SABOTAGE!';
     if (title.startsWith('ANTIMATTER CORE')) sub = 'Core charge fired.';
+    if (clear) return alertBox(title, sub, false, 6000);
     if (title.startsWith('ROGUE')) alertBox('NEW SIGHTING', 'LOCATION: ????\nROGUE BLACK HOLE', true);
     else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
-    else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${place()}\n${title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
+    else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${where || place()}\n${goal() ? 'TOO LATE! RESET AND PUSH SOONER.' : title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
     else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
-    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', 'INSIDE THE ROCHE LIMIT: TIDES ARE STRETCHING THEM.', false); }
+    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', miss ? 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE ARE ONLY PASSING.' : 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE WILL HIT FIRST.', false); }
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
@@ -469,7 +478,7 @@
     back.setAttribute('aria-label', `Reset ${label.toLowerCase()}`);
     back.onclick = () => app.restore(what);
     let now = value;      // the real setting: the slider itself rounds to its nearest step
-    const sync = () => { back.style.display = Math.abs(now - normal) > 1e-6 ? '' : 'none'; };
+    const sync = () => { back.style.display = Math.abs(now - normal) > 1e-6 || (what === 'approach' && cfg.aims.some(Boolean)) ? '' : 'none'; };
     input.onchange = () => { sync(); if (onDone) onDone(); };
     sync();
     pull.append(input, back);
@@ -483,7 +492,7 @@
       for (const p of PRESETS) {
         const b = el('button', 'opt' + (cfg.preset === p.id ? ' on' : ''));
         b.append(pixelText(p.name, 1, '#fff', sheetW() - 24), pixelText(p.tag, 1, cfg.preset === p.id ? '#3a1d1a' : '#ffc23a', sheetW() - 24));
-        b.onclick = () => { closeSheet(); app.loadPreset(p.id, true); alertBox('NEW SIGHTING', `LOCATION: ????\n${p.name}`, false); };
+        b.onclick = () => { closeSheet(); app.loadPreset(p.id, true); alertBox('NEW SIGHTING', p.goal || `LOCATION: ????\n${p.name}`, false, p.goal ? 6000 : 3400); };
         list.appendChild(b);
       }
       body.appendChild(list);
@@ -668,15 +677,18 @@
     $('alert').classList.remove('show');
     sheet = 'freeze';
     SHEETS.freeze = [info.title === 'WEAPON IMPACT' ? 'IMPACT!' : 'FROZEN', body => {
+      const grid = el('div', 'twocol'), half = (sheetW() - 10) / 2;      // two columns, to leave room for the crash itself
+      body.appendChild(grid);
       for (const [k, v] of info.rows) {
         const d = el('div');
-        d.append(pixelText(k, 1, '#7cc4ff', sheetW()), pixelText(v, 1, '#fff', sheetW()));
-        d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '6px';
-        body.appendChild(d);
+        d.append(pixelText(k, 1, '#7cc4ff', half), pixelText(v.replace(/ \(.*\)/, ''), 1, '#fff', half));
+        d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '4px';
+        grid.appendChild(d);
       }
       body.appendChild(opt('▶ SLOW-MO', false, () => { closeSheet(); app.resumeSlow(); }, 'go', 2));
     }];
     $('sheet').classList.add('show');
+    $('sheetBody').scrollTop = 0;
     renderSheet();
     app.fitView();
   });
@@ -686,7 +698,7 @@
     n.style.display = b ? '' : 'none';
     n.classList.toggle('on', !!b && !b.destroyed && !b.absorbed && !state.lostSeen.has(b.id));
   });
-  app.on('loaded', () => { syncPlay(); mood(''); if (sheet === 'freeze') closeSheet(); });
+  app.on('loaded', () => { syncPlay(); mood(''); if (sim.time === 0) { $('alert').classList.remove('show'); alertHold = 0; } if (sheet === 'freeze') closeSheet(); });
 
   app.on('ui', () => {
     syncBars();

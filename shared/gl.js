@@ -434,9 +434,10 @@
         }
         st.x = g.cx; st.y = g.cy;
         const far = new Float32Array(SECT), next = new Float32Array(SECT), heat = new Float32Array(SECT), count = new Float32Array(SECT);
-        let total = 0, n = 0;
+        let total = 0, n = 0, alive = 0;
         for (const b of g.members) for (let i = b.start; i < b.end; i++) {
           if (!s.alive[i]) continue;
+          alive++;
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy, d = Math.hypot(dx, dy);
           if (d > g.R * 1.45) continue;
           const k = sector(dx, dy);
@@ -465,11 +466,13 @@
         if (fresh) { st.rest = prof.reduce((a, c) => a + c, 0) / SECT; st.prof = new Float32Array(SECT).fill(1); }
         // a giant that has been torn to shreds fades into loose gas instead of staying a full-sized ball
         const held = n / g.members.reduce((a, b) => a + b.end - b.start, 0);
-        st.standing = held > (st.standing ? 0.36 : 0.5);
+        // blown open from inside, what is left of it is no longer a ball either
+        const alone = g.members.length === 1 && !g.joining.length, open = alone && n < alive * (st.standing ? 0.72 : 0.85);
+        st.standing = held > (st.standing ? 0.36 : 0.5) && !open;
         st.whole = Math.max(0, Math.min(1, st.whole + (st.standing ? 1.2 : -1.2) * dt));
         g.fade *= st.whole;
         for (let k = 0; k < SECT; k++) {
-          const want = Math.max(0.6, Math.min(1.35, smoothOutline(prof, st.rest, k)));
+          const want = Math.max(alone ? 0.85 : 0.72, Math.min(1.35, smoothOutline(prof, st.rest, k)));
           st.prof[k] += (want - st.prof[k]) * (sim.time === 0 ? 1 : 0.25);
         }
         g.prof = st.prof; g.temp = temp; g.mean = mean;
@@ -600,7 +603,54 @@
       return was.k;
     }
 
-    return { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
+    /* Broken rock that has come to rest against other rock is ground again, not gravel. Returns the packed
+     * pieces as { i, k }: k is how the ground there is drawn, 0 lit, 1 a second shade of rock, 2 still glowing, 3 on the night side. */
+    const ground = new Uint8Array(Lab.sim.MAX), lump = new Int32Array(Lab.sim.MAX), cells = new Map();
+    function packed(s) {
+      ground.fill(0); lump.fill(-1); cells.clear();
+      const size = 0.34, solid = i => s.alive[i] && s.mat[i] < 3, key = (x, y) => x * 4096 + y;
+      for (let i = 0; i < s.n; i++) if (solid(i)) {
+        const k = key(Math.floor(s.px[i] / size), Math.floor(s.py[i] / size)), list = cells.get(k);
+        if (list) list.push(i); else cells.set(k, [i]);
+      }
+      const touching = (i, f) => {
+        const cx = Math.floor(s.px[i] / size), cy = Math.floor(s.py[i] / size);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const list = cells.get(key(cx + a, cy + b));
+          if (list) for (const j of list) {
+            const dx = s.px[i] - s.px[j], dy = s.py[i] - s.py[j], reach = Math.min(size, (s.rad[i] + s.rad[j]) * 1.5);
+            if (j !== i && dx * dx + dy * dy < reach * reach) f(j);
+          }
+        }
+      };
+      const out = [], lumps = [];
+      for (let i = 0; i < s.n; i++) if (solid(i) && lump[i] < 0) {        // one lump: everything that hangs together
+        const id = lumps.length, todo = [i], L = { m: 0, x: 0, y: 0, r: 0, n: 0 };
+        lump[i] = id; lumps.push(L);
+        while (todo.length) {
+          const j = todo.pop();
+          L.m += s.mass[j]; L.x += s.mass[j] * s.px[j]; L.y += s.mass[j] * s.py[j]; L.n++;
+          touching(j, q => { if (lump[q] < 0) { lump[q] = id; todo.push(q); } });
+        }
+        L.x /= L.m; L.y /= L.m;
+      }
+      for (let i = 0; i < s.n; i++) if (lump[i] >= 0) { const L = lumps[lump[i]]; L.r += s.mass[i] * ((s.px[i] - L.x) ** 2 + (s.py[i] - L.y) ** 2); }
+      for (let i = 0; i < s.n; i++) {
+        if (!solid(i) || (used[i] && !damaged[i])) continue;
+        const L = lumps[lump[i]];
+        if (L.n < 25) continue;
+        let near = 0;
+        touching(i, () => near++);
+        if (near < 3) continue;
+        ground[i] = 1;
+        const R = Math.sqrt(2 * L.r / L.m) || 1, x = (s.px[i] - L.x) / R, y = (s.py[i] - L.y) / R;
+        const night = (x * LIGHT[0] - y * LIGHT[1]) / Math.hypot(LIGHT[0], LIGHT[1]) < -0.66 * Math.sqrt(Math.max(0.05, 1 - 0.55 * Math.abs(x * LIGHT[1] + y * LIGHT[0])));
+        out.push({ i, k: s.temp[i] > 1500 ? 2 : night ? 3 : Math.sin(s.u[i] * 5 + s.body[i] * 2) + Math.cos(s.v[i] * 6 + s.body[i]) > 0.5 ? 1 : 0 });
+      }
+      return out;
+    }
+
+    return { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
   }
 
   // A square grid pulled towards every mass

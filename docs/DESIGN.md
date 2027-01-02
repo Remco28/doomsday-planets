@@ -31,6 +31,7 @@ Planets add at most three flat inks of their own.
   - Bands and storms always run around a giant's spin axis, and rings lie around its equator, passing behind and in front. A hit may tip the axis; the picture never rolls like a wheel.
   - Gas torn off a giant is a wisp, never a ball.
   - Broken chunks are lumps with chipped edges and worn corners. The surface mesh must never show as straight-sided slabs or triangles.
+  - Rubble that has come to rest is ground: one crust with a shaded side, glowing cracks and a few stones on top. It must never look like a bag of gravel.
   - Loose rock is gray or brown. White billows are for ice worlds only.
   - Escaping air is a few thin pale streaks. An atmosphere is thinner than an eggshell at this scale.
   - A black hole is solid black with a thin white ring of light. Its leaning disc passes in front below and is bent up over the top, in flat white, yellow and red. Whatever lies behind it is pulled out of shape. Its name goes underneath.
@@ -43,6 +44,10 @@ Planets add at most three flat inks of their own.
 - The picture fills the page inside a white gutter. One control strip runs below it.
 - One drawer opens at a time. Physics panels appear at a freeze or on request.
 - Words must match what happens. Captions, forecast and results come from the same outcome, and nothing is called "in orbit" if it is falling back or still touching the planet.
+- One lump has one name. Worlds that have merged are labeled "merged world", or keep the name of the one that swallowed the rest.
+- Every scene ends with a sentence saying what happened, including a miss, a rescue and a world knocked over.
+- Nothing may hide a frozen crash. A world too small to see gets a ring around it.
+- "Speed between them" and the impact speed measure the same thing, so the number never jumps at the hit.
 - A jump in time, or anything staged instead of calculated, says so in its caption.
 - Every slider can be undone. A small back arrow appears beside one that has been moved (a RESET button on the phone), and one button puts them all back.
 - Square corners, black rules. No floating cards, glass, gradients, shadows, pills or emoji.

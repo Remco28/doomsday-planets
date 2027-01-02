@@ -168,7 +168,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <div><span>Width across the sky</span><b class="measure" id="gFill"></b></div>
       <div><span>Your weight</span><b class="measure" id="gWeight"></b></div>
     </div>
-    <div class="corner" id="speed"><small id="speedWhat">Fastest closing speed</small><b id="speedNow">0.0 km/s</b></div>
+    <div class="corner" id="speed"><small id="speedWhat">Speed between them</small><b id="speedNow">0.0 km/s</b></div>
     <div id="loading">Inking the page…</div>
     <div id="nogl">This needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration turned on.</div>
   </section>
@@ -378,6 +378,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   const TITLES = { worlds: 'Worlds', scenes: 'Scenes', rules: 'Rules', weapons: 'Weapons', physics: 'Physics', guide: 'Guide' };
   let pane = null, lastPane = 'worlds';
   function openPane(name) {
+    if (name) leaveCover(true);
     if (pane !== name) ui('ui-page');
     pane = name;
     if (name) lastPane = name;
@@ -389,8 +390,10 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     if (name === 'worlds') renderSlots();
     if (name === 'physics') drawPhysics();
   }
+  // the title picture is a different crash: put the real one on the table before showing its settings
   all('#nav button').forEach(b => b.onclick = () => openPane(pane === b.dataset.pane ? null : b.dataset.pane));
   $('bClose').onclick = () => openPane(null);
+  picture.addEventListener('pointerdown', () => leaveCover(true), true);
   new ResizeObserver(() => app.resize()).observe(picture);
 
   /* ---------- worlds ---------- */
@@ -501,7 +504,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`], ['sAngle', 'angle', 'vAngle', v => `${v}°`],
     ['sStagger', 'stagger', 'vStagger', v => v ? `${(v * Math.max(1, sim.scale * 0.8)).toFixed(1)} Earth radii` : 'nothing'], ['sDist', 'dist', 'vDist', () => `${state.gap.toFixed(1)} Earth radii`]
   ];
-  const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = f(cfg[key]); });
+  const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = key === 'approach' && cfg.aims.some(Boolean) ? 'by hand' : f(cfg[key]); });
   SET.forEach(([id, key, out, f]) => {
     $(id).oninput = e => { cfg[key] = +e.target.value; app.updateForecast(); $(out).textContent = f(cfg[key]); };
     $(id).onchange = () => { cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
@@ -522,11 +525,12 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const out = s.closest('.slide') ? s.nextElementSibling : name.nextElementSibling;
     if (out) out.before(b); else name.after(b);
     return () => {
-      const moved = Math.abs(want(app.settings()) - want(app.defaults())) > 1e-6, say = `Put ${name.textContent.replace(/^./, c => c.toLowerCase())} back`;
+      const byHand = id === 'sApproach' && cfg.aims.some(Boolean);      // arrows dragged by hand
+      const moved = byHand || Math.abs(want(app.settings()) - want(app.defaults())) > 1e-6, say = byHand ? 'Put the arrows back' : `Put ${name.textContent.replace(/^./, c => c.toLowerCase())} back`;
       b.classList.toggle('on', moved); b.title = say; b.setAttribute('aria-label', say);
     };
   });
-  const syncUndo = () => UNDO.forEach(f => f());
+  const syncUndo = () => { UNDO.forEach(f => f()); if (cfg.aims.some(Boolean)) $('vApproach').textContent = 'by hand'; };
   document.addEventListener('input', syncUndo);
   document.addEventListener('click', syncUndo);
   app.on('loaded', () => setTimeout(syncUndo));
@@ -651,6 +655,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     clearTimeout(storyTimer);
     storyTimer = setTimeout(() => $('story').classList.remove('show'), seconds * 1000);
   }
+  app.on('lost', ({ body, how }) => { if (how === 'eaten') caption(`${body.name} is eaten`, 'The black hole’s tides pulled it apart, and most of the pieces have gone in.', 6); });
   app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });
   let stoppedBy = null;                    // a weapon hit has its own numbers
   app.on('freeze', info => { stoppedBy = info.title === 'WEAPON IMPACT' ? info : null; $('story').classList.remove('show'); $('stopped').classList.add('on'); openPane('physics'); $('p-physics').scrollTop = 0; });
@@ -711,8 +716,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   /* ---------- live numbers ---------- */
   app.on('ui', () => {
     if (onCover) return;
-    const kms = sim.impact ? sim.impact.vKms : Math.max(0, ...pairs().map(p => p.closing)) * U.V0_KMS;
-    $('speedWhat').textContent = sim.impact ? 'They hit at' : 'Closing at';
+    // the full speed of one world seen from another, the same thing the impact speed measures
+    const met = pairs(), soon = met.filter(p => p.closing > 0), fast = l => Math.max(0, ...l.map(p => p.speed)) * U.V0_KMS;
+    const parting = !sim.impact && !soon.length && sim.time > 0 && met.length > 0;
+    const kms = sim.impact ? sim.impact.vKms : fast(parting ? met : soon);
+    $('speedWhat').textContent = sim.impact ? 'They hit at' : parting ? 'Flying apart at' : 'Speed between them';
     $('speedNow').textContent = `${kms.toFixed(1)} km/s`;
     if (sim.time !== lastSimTime) {
       lastSimTime = sim.time;
@@ -727,7 +735,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const live = sim.bodies.filter(b => !b.destroyed && !b.absorbed), out = [];
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1;
-      out.push({ closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
+      out.push({ speed: Math.hypot(b.vx - a.vx, b.vy - a.vy), closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
     }
     return out;
   }
@@ -769,6 +777,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     c.closePath(); c.fill();
   }
   // worlds' momenta laid tip to tail, so the gap from start to end is the total
+  let mostMomentum = 0;
   function drawMomentum(r) {
     const c = $('momentum').getContext('2d'), W = 736, H = 400;
     c.clearRect(0, 0, W, H);
@@ -776,19 +785,27 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     for (const b of list) pts.push([pts[pts.length - 1][0] + b.px, pts[pts.length - 1][1] + b.py]);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), flat = Math.max(w, h, 1) * 0.12 > h;
-    const k = Math.min((W - 190) / (w || 1), (H - 150) / (h || 1), 520 / Math.max(w, h, 1));
+    // once the worlds have given up nearly all their momentum, what is left is drawn small, not blown up to full size
+    if (sim.time === 0) mostMomentum = 0;
+    mostMomentum = Math.max(mostMomentum, r.sumOfSizes);
+    const k = Math.min((W - 190) / (w || 1), (H - 150) / (h || 1), 520 / Math.max(w, h, 1), 1000 / (mostMomentum || 1));
     const lift = flat ? 62 : 0;            // head-on: fan the arrows out so they do not overlap
     const at = (p, i) => [W / 2 + (p[0] - (Math.max(...xs) + Math.min(...xs)) / 2) * k, H / 2 + 22 + (p[1] - (Math.max(...ys) + Math.min(...ys)) / 2) * k + (i - (list.length - 1) / 2) * lift];
     c.strokeStyle = c.fillStyle = MAGENTA; c.lineJoin = 'miter';
+    let drawn = 0;
     list.forEach((b, i) => {
       const [x0, y0] = at(pts[i], i), [x1, y1] = at(pts[i + 1], i);
-      if (Math.hypot(x1 - x0, y1 - y0) > 4) arrow(c, x0, y0, x1, y1, 7);
+      if (Math.hypot(x1 - x0, y1 - y0) <= 14) return;
+      arrow(c, x0, y0, x1, y1, 7);
+      drawn++;
       const a = Math.atan2(y1 - y0, x1 - x0);
       c.save(); c.fillStyle = BLACK; c.font = `800 30px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('ABCDEFGHIJ'[b.body.id] || '+', (x0 + x1) / 2 + Math.sin(a) * 28, (y0 + y1) / 2 - Math.cos(a) * 28); c.restore();
     });
-    c.fillStyle = BLACK; c.font = `700 26px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('Total', 16, 12);
-    c.fillStyle = MAGENTA; letter(c, r.total === 0 ? 'zero: they cancel out' : `${formatSci(r.total)} kg·m/s`, 92, 10, 800, 30);
+    c.fillStyle = BLACK; c.font = `700 26px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (!drawn && list.length) c.fillText(list.length > 1 ? 'What is left is too small to draw.' : 'One world left, almost at rest.', W / 2, H / 2 + 20);
+    c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('Total', 16, 12);
+    c.fillStyle = MAGENTA; letter(c, r.skipped ? 'not followed through the jump' : r.total === 0 ? 'zero: they cancel out' : `${formatSci(r.total)} kg·m/s`, 92, 10, 800, 30);
     put($('momNote'), r.skipped ? 'The jump ahead left out the rubble that flew away, along with the momentum it carried.' : r.delivered > 0 ? `Weapons, cannons or new arrivals brought in ${formatSci(r.delivered)} kg·m/s. Without that, the total has not changed.`
       : `Ignore direction and the sizes add up to ${formatSci(r.sumOfSizes)} kg·m/s. Direction is what makes them cancel.`);
   }

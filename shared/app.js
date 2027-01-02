@@ -137,7 +137,7 @@
       cine: 0, cineDur: 2.8, cineFocus: null, cineBoost: 0, slowHold: 0, letterbox: 0,
       spawnType: 'earth', slingMode: false,
       weapon: { type: null, power: { impactor: -2, antimatter: 0, blackhole: 1 } },
-      forecast: null, lostSeen: new Set(), steam: 0, lastBoom: 0
+      forecast: null, lostSeen: new Set(), steam: 0, lastBoom: 0, nearest: Infinity, clear: false, groups: new Map()
     };
 
     /* ----- weapons -----
@@ -163,16 +163,28 @@
         return {
           title: `${M < 1 ? M.toFixed(2) : M.toFixed(M < 10 ? 1 : 0)} Earth masses`,
           lines: [`Real event horizon radius: ${rs < 1 ? (rs * 1000).toFixed(1) + ' mm' : rs.toFixed(2) + ' m'}`,
-                  'Drawn far bigger so you can watch it feed.']
+                  'Drawn far bigger, and it eats far faster than a real one, so you can watch.']
         };
       }
-      const b = target || sim.bodies.find(x => !x.destroyed && !x.absorbed);
+      const kinds = [];
+      for (const x of sim.bodies) if (sim.whole(x) && !kinds.some(k => k.def.name === x.def.name && k.massScale === x.massScale)) kinds.push(x);
+      const b = target || kinds[0];
       const U0 = b ? bindingOf(b) : BODIES.earth.bindingJ;
       const ratio = Math.pow(10, p), E = ratio * U0;
       const effect = ratio < 1e-6 ? 'A flash and a crater. Invisible from space.' :
         ratio < 0.01 ? 'A huge crater and a spray of molten rock.' :
         ratio < 0.2 ? 'A wound the size of a continent.' :
         ratio < 0.9 ? 'Tears off a big chunk of the world.' : ratio < 3 ? 'Enough to pull it apart if none were lost as heat. Plenty will be.' : 'Enough to pull it apart even after the waste.';
+      // the dial counts in binding energies, so each kind of world needs its own amount
+      if (!target && kinds.length > 1) return {
+        title: `${ratio >= 0.1 ? ratio.toFixed(1) : ratio >= 0.001 ? ratio.toPrecision(1) : formatSci(ratio, 0)}× the target’s binding energy`,
+        lines: [effect, ...kinds.slice(0, 3).map(k => {
+          const J = ratio * bindingOf(k), name = k.def.name + (kinds.some(q => q !== k && q.def.name === k.def.name) ? ` ×${k.massScale}` : '');
+          if (type !== 'impactor') return `${name}: ${formatSci(J)} J, or ${formatSci(J / (2 * U.C * U.C))} kg of antimatter`;
+          const v = shotSpeed(type, J, k) * 1000, wide = Math.cbrt(6 * 2 * J / (v * v) / (Math.PI * 3000)) / 1000;
+          return `${name}: ${formatSci(J)} J, a rock ${wide < 100 ? wide.toFixed(0) : Lab.data.formatNum(wide)} km wide at ${Math.round(v / 1000)} km/s`;
+        })]
+      };
       const chicx = E / U.CHICXULUB_J;
       const lines = [];
       if (type === 'impactor') {
@@ -201,6 +213,12 @@
       return best ? { body: best, gap: bd } : null;
     }
 
+    // how far from a point, going one way, the picture still reaches
+    function toEdge(x, y, dx, dy) {
+      const p = toScreen(x, y), pad = 26, side = (at, d, size) => (Math.abs(d) < 1e-6 ? Infinity : Math.max(0, ((d > 0 ? size - pad : pad) - at) / d));
+      return Math.min(side(p.x, dx, renderer.width), side(p.y, dy, renderer.height)) / cam.zoom;
+    }
+
     // Fire the selected weapon at a point in the world
     function fireAt(wx, wy, type = state.weapon.type) {
       const hit = bodyAt(wx, wy);
@@ -217,7 +235,7 @@
       const span = Math.max(renderer.width, renderer.height) / cam.zoom * 0.55 + b.R;
       if (type === 'blackhole') {
         const M = Math.pow(10, state.weapon.power.blackhole);
-        const dist = Math.max(b.R * 2.5 + 3, Math.min(span, b.R * 5 + 6));
+        const dist = Math.max(b.R * 1.6 + 0.5, Math.min(b.R * 5 + 6, toEdge(b.cx + ox, b.cy + oy, -dx, -dy)));
         const speed = WEAPONS.blackhole.speed / U.V0_KMS;
         const sx = b.cx + ox - dx * dist, sy = b.cy + oy - dy * dist;
         sim.addHole(sx, sy, b.vx + dx * speed, b.vy + dy * speed, M);
@@ -247,7 +265,7 @@
         }
         if (sh.t < sh.dur) continue;
         fx.shots.splice(i, 1);
-        state.meddled = true;
+        state.meddled = state.struck = true;
         const r = sim.strike({ bodyId: sh.body, x: sh.tx, y: sh.ty, dx: sh.dx, dy: sh.dy, energyJ: sh.energyJ, speed: shotSpeed(sh.kind, sh.energyJ, b) });
         if (r) strikeFx(sh, r);
       }
@@ -278,7 +296,7 @@
       if (k > 0.3) audio.play('crack-1', { delay: 0.12, gain: 0.6, pan });
       if (k > 0.45) audio.play('rubble', { delay: 1.1, gain: 0.5 });
       const word = rubble ? `DIRECT HIT ON DEBRIS FROM ${b.name.toUpperCase()}` : `DIRECT HIT ON ${b.name.toUpperCase()}`;
-      emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy${r.ratio >= 0.9 ? '. Much of that turns into heat, so it may still hold together.' : ''}`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
+      emit('banner', { title: word, sub: `${formatSci(r.energyJ)} J = ${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}× its binding energy${r.ratio >= 3 ? '. Enough to pull it apart.' : r.ratio >= 0.9 ? '. Much of that turns into heat, so it may still hold together.' : ''}`, tone: r.ratio >= 0.9 ? 'bad' : 'warn' });
       if (opts.cinema && k > 0.3) { state.cine = state.cineDur = 2.2; state.cineFocus = { x: sh.tx, y: sh.ty }; }
       if (opts.freeze && k > 0.15) freeze({ title: 'WEAPON IMPACT', rows: [['Energy', `${formatSci(r.energyJ)} J`], ['Target binding energy', `${formatSci(r.binding)} J`], ['Ratio', `${r.ratio >= 0.01 ? r.ratio.toFixed(2) : formatSci(r.ratio, 1)}×`]] });
     }
@@ -336,7 +354,9 @@
       const G = sim.settings.gravity, moving = sim.time > 0 && !sim.impacted;
       const list = moving ? sim.bodies.filter(b => !b.destroyed && !b.absorbed).map(b => Object.assign(Object.create(b), { bindingJ: bindingOf(b) })) : Lab.sim.place(cfg, G);
       state.gap = Math.hypot(list[0].cx - (list[1] || list[0]).cx, list[0].cy - (list[1] || list[0]).cy);
-      state.forecast = Lab.sim.forecast(list, G, moving ? sim.holes : []);
+      const f = state.forecast = Lab.sim.forecast(list, G, moving ? sim.holes : []);
+      // on the way out again: the closest pass is the one that has already happened
+      if (moving && f.outcome === 'MISS' && state.nearest < sim.minGap - 0.05 * sim.scale) { f.past = true; f.gap = Math.min(f.gap, state.nearest); }
     }
 
     /* Plain words for a collision, used by the forecast, the captions and both pages */
@@ -346,13 +366,14 @@
       'HIT AND RUN': ['They hit and run', 'A glancing blow. Both are scarred, and both fly on.'],
       'TORN APART': ['The small one is torn apart', 'The bigger world survives the blow. The smaller one does not.'],
       SHATTER: ['They shatter', 'Too fast for gravity to gather the pieces back in.'],
-      MERGER: ['They merge', 'Too slow to escape each other, so they end up as one world.']
+      MERGER: ['They merge', 'The crash uses up their speed, so gravity keeps hold of them and they end up as one world.']
     };
     function forecastText(f = state.forecast) {
       if (!f) return { title: '', detail: '' };
       let [title, detail] = OUTCOMES[f.outcome];
+      const km = v => { const n = v * U.R_EARTH_KM, q = Math.round(n / 100) * 100; return q >= 1000 ? Lab.data.formatNum(q) : Math.round(n); };
       if (f.outcome === 'SHATTER' && sim.settings.gravity === 0) detail = 'With gravity off, nothing gathers the pieces back in.';
-      if (f.outcome === 'MISS' && isFinite(f.gap)) detail = `The closest pass leaves a gap of ${Math.round(f.gap * U.R_EARTH_KM / 100) * 100 >= 1000 ? Lab.data.formatNum(f.gap * U.R_EARTH_KM) : Math.round(f.gap * U.R_EARTH_KM)} km.`;
+      if (f.outcome === 'MISS' && isFinite(f.gap)) { if (f.past) title = 'They missed'; detail = `The closest pass ${f.past ? 'left' : 'leaves'} a gap of ${km(f.gap)} km.`; }
       if (f.outcome === 'MERGER' && f.impact > 0.7) detail = 'A glancing first touch. Then gravity pulls them back together.';
       if (f.together) detail += ' The third world arrives almost at the same moment, so this is a rough guess.';
       return { title, detail };
@@ -457,6 +478,7 @@
       for (const k of ['gravity', 'elasticity']) if (all || key === k) sim.settings[k] = d[k];
       cfg.slots.forEach((q, i) => { if ((all || key === 'mass' && which === i) && q.massScale !== d.mass[i]) { cfg.slots[i] = { ...q, massScale: d.mass[i] }; again = true; } });
       for (const k in d.power) if (all || key === 'power' && which === k) state.weapon.power[k] = d.power[k];
+      if ((all || key === 'approach') && cfg.aims.some(Boolean)) again = true;
       if (again) { cfg.aims = [null, null, null]; build(false); } else { updateForecast(); emit('ui'); }
       emit('restored');
     }
@@ -483,7 +505,7 @@
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, M = 0;
       for (const b of live) { cx += b.cx * b.M; cy += b.cy * b.M; M += b.M; }
       cx /= M || 1; cy /= M || 1;
-      const limit = 22 * Math.max(1, sim.scale);
+      const limit = (sim.impacted ? 22 : 60) * Math.max(1, sim.scale);
       for (const b of live) {
         if (!instant && Math.hypot(b.cx - cx, b.cy - cy) > limit) continue;   // don't chase escapees forever
         const pad = b.R * (b.def.ringSystem ? 2.4 : ink ? 1.25 : 1.5) + (ink ? 0.3 : 0.5);
@@ -513,7 +535,8 @@
       seedRings();
       state.trauma = state.flash = state.cine = state.slowHold = state.glitch = 0;
       state.pendingFreeze = null;
-      state.tale = null; state.taleWait = 0; state.meddled = false;
+      state.tale = null; state.taleWait = 0; state.hitAt = 0; state.meddled = false;
+      state.nearest = Infinity; state.clear = state.held = state.struck = false; state.groups = new Map(); state.tipped = false;
       state.lostSeen = new Set();
       state.crimson = 0.04;
       cam.auto = true; cam.follow = 'com';
@@ -587,13 +610,16 @@
         } else if (e.type === 'sink') {
           if (Math.random() < 0.5) fx.spark(e.x, e.y, e.vx + rand(-0.4, 0.4), e.vy + rand(-0.4, 0.4), 5200, 0.5);
         } else if (e.type === 'swallowed') {
+          const told = state.lostSeen.has(e.body.id);
           state.lostSeen.add(e.body.id);
           audio.play('swallow', { gain: 0.9, pan: panOf(e.body.cx) });
-          emit('banner', { title: `${e.into.name.toUpperCase()} SWALLOWED ${e.body.name.toUpperCase()}`, sub: 'No surface, no crater: just a dark scar and a little extra weight.', tone: 'bad' });
-          emit('lost', { body: e.body, how: 'swallowed' });
+          emit('banner', { title: `${e.into.name.toUpperCase()} SWALLOWED ${e.body.name.toUpperCase()}`, sub: 'No surface, no crater: just a dark scar and some extra weight.', tone: 'bad' });
+          if (!told) emit('lost', { body: e.body, how: 'swallowed' });
         } else if (e.type === 'roche') {
           audio.play('groan', { gain: 0.75, every: 4 });
-          emit('banner', { title: 'INSIDE THE ROCHE LIMIT', sub: 'A moon that stayed this close would be pulled to pieces by tides. These worlds are falling past too fast, so they only stretch.', tone: 'warn' });
+          updateForecast();
+          const miss = state.forecast.outcome === 'MISS', story = PRESETS.find(p => p.id === cfg.preset).group === 'story';
+          if (!story) emit('banner', { title: 'INSIDE THE ROCHE LIMIT', miss, sub: `A moon that stayed this close would be pulled to pieces by tides. ${miss ? 'These worlds are only passing, so there is no time for that.' : 'These worlds are falling in too fast for that. They will hit first.'}`, tone: 'warn' });
         } else if (e.type === 'detonate') {
           const b = e.body;
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
@@ -602,11 +628,12 @@
             const a = rand(0, 6.283), v = rand(0.5, 4.5) * Math.sqrt(b.M / b.R);
             fx.spark(e.x, e.y, b.vx + Math.cos(a) * v, b.vy + Math.sin(a) * v, rand(4000, 14000), rand(0.5, 2.5), 1.6);
           }
+          if (opts.cinema) { state.cine = state.cineDur = 2.8; state.cineFocus = { x: e.x, y: e.y }; }
           state.trauma = 1; state.flash = 0.55; state.flashColor = [1, 0.9, 0.95];
           audio.hush(beat());
           audio.play('antimatter-hit', { delay: beat(), gain: 1.1 });
           audio.play(HUGE, { delay: beat() + 0.05 });
-          emit('banner', { title: `ANTIMATTER CORE DETONATED: ${b.name.toUpperCase()}`, sub: 'Earth-1127 protocol.', tone: 'bad' });
+          emit('banner', { title: `ANTIMATTER CORE DETONATED: ${b.name.toUpperCase()}`, sub: 'Matter meets antimatter and both vanish. Every gram turns into energy.', tone: 'bad' });
         }
       }
       events.length = 0;
@@ -705,10 +732,12 @@
         title = 'IMPACT: ICE FLASH';
         sub = 'Shock heat turns icy mantle into expanding vapor.';
       }
+      // everyone who has lost air so far, not just this pair: three worlds can meet in the same moment
+      const thin = title.includes('PLUNGES') ? [] : sim.bodies.filter(q => q.def.atmosphere && q.def.atmosphere.strippable && !q.absorbed && q.atm < 0.99).map(q => [q.name, Math.round((1 - q.atm) * 100)]);
+      if (thin.length > 1 && thin.every(q => Math.abs(q[1] - thin[0][1]) < 2)) sub += ` ${thin.length === 2 ? 'Both' : `All ${thin.length === 3 ? 'three' : thin.length}`} lose ${thin[0][1]}% of their air.`;
+      else for (const [name, pct] of thin) sub += ` ${name} loses ${pct}% of its air.`;
       for (const loss of info.atmLoss) {
         if (loss.x < 0.01) continue;
-        const pct = Math.round(loss.x * 100);
-        sub += ` ${loss.body.name} loses ${pct}% of its air.`;
         const n = Math.round(30 * loss.x);
         for (let i = 0; i < n; i++) {
           const t = loss.body, ang = rand(0, 6.283), v = rand(0.3, 1.2);
@@ -717,9 +746,9 @@
             t.def.atmosphere.color.map(c => c / 255), 0.28, rand(1.5, 3.5), 1.2, true);
         }
       }
-      emit('banner', { title, sub, tone: 'bad' });
+      emit('banner', { title, sub, tone: 'bad', where: big.name });
       emit('contact', info);
-      if (opts.slowmo || opts.cinema) {
+      if ((opts.slowmo || opts.cinema) && !(state.frozeThisRun && !state.running)) {      // already frozen: leave the camera alone
         state.cine = state.cineDur = 2.8;
         state.cineFocus = { x, y };
       }
@@ -733,8 +762,7 @@
             ['Angle off head-on', `${Math.round(Math.asin(info.impact) * 180 / Math.PI)}°`],
             ['Impact energy', `${formatSci(info.energyJ)} J`],
             [`Energy ÷ ${info.small.def.name} binding`, `${info.bindingRatio.toFixed(1)}×`],
-            [`${a.name} momentum`, `${p(a)} kg·m/s`],
-            [`${b.name} momentum`, `${p(b)} kg·m/s`]
+            ...sim.bodies.filter(q => !q.absorbed).slice(0, 3).map(q => [`${q.name} momentum`, `${p(q)} kg·m/s`])
           ],
           note: sub
         });
@@ -754,13 +782,45 @@
     function checkLosses() {
       for (const b of sim.bodies) {
         if (state.lostSeen.has(b.id)) continue;
-        const eaten = b.M < b.startM * 0.3;
+        const eaten = !b.into && sim.holes.length > 0 && b.M < b.startM * 0.3;
         if (b.destroyed || eaten || (sim.time > 0 && b.intact < 0.22)) {
           state.lostSeen.add(b.id);
           audio.play('shatter', { gain: 0.9, pan: panOf(b.cx), every: 0.8 });
-          emit('lost', { body: b, how: eaten ? 'eaten' : 'destroyed' });
+          emit('lost', { body: b, how: eaten ? 'eaten' : b.into ? 'swallowed' : 'destroyed' });
         }
       }
+    }
+
+    /* Nothing touched and every world is on its way out: say so, or the run just fades into empty space */
+    function checkClear() {
+      if (state.clear && !sim.impacted) {      // hold the last view before they shrink to nothing
+        if (!state.held && sim.minGap > 40 * Math.max(1, sim.scale)) { state.held = true; setRunning(false); }
+        return;
+      }
+      if (sim.impacted || state.struck || sim.time < 2) return;
+      state.nearest = Math.min(state.nearest, sim.minGap);
+      const list = sim.bodies, G = sim.settings.gravity;
+      if (list.length < 2 || sim.holes.length || !state.forecast || !state.forecast.past || !list.every(b => sim.whole(b))) return;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy), u = b.vx - a.vx, v = b.vy - a.vy;
+        if (dx * u + dy * v <= 0 || d < 2.5 * (a.R + b.R) || (u * u + v * v) / 2 < G * (a.M + b.M) / d) return;
+      }
+      state.clear = true;
+      const saved = cfg.preset === 'defense' && state.meddled, all = list.length === 2 ? 'Both' : 'All';
+      emit('banner', { title: saved ? 'YOU SAVED THEM' : 'THEY MISSED', clear: true, tone: 'info',
+        sub: `${saved ? `${all} worlds are whole and will never come back together.` : 'Nothing touched, but gravity bent every path, and they will not be back.'} ${forecastText().detail}` });
+    }
+
+    /* Uranus's own story ends with its axis: say where it ended up */
+    function checkTipped() {
+      const b = sim.bodies[0];
+      if (state.tipped || cfg.preset !== 'uranus' || !sim.impact || b.def.key !== 'uranus' || b.intact < 0.6) return;
+      if (!state.hitAt) state.hitAt = sim.time;
+      if (sim.time - state.hitAt < 9) return;
+      state.tipped = true;
+      const lean = Math.round(Math.acos(Math.max(-1, Math.min(1, renderer.axes(b)[4]))) * 180 / Math.PI);
+      emit('banner', lean < 30 ? { title: 'URANUS BARELY TIPPED', clear: true, tone: 'info', sub: `Its axis leans ${lean}°. The real one leans 98°. Try hitting it farther off center.` }
+        : { title: 'URANUS IS KNOCKED OVER', clear: true, tone: 'info', sub: `It started almost upright. Now its axis leans ${lean}°. The real one leans 98°, so each pole gets about 42 years of sunlight, then 42 of night.` });
     }
 
     /* ----- interventions ----- */
@@ -774,11 +834,12 @@
     }
     function doom() {
       state.meddled = true;
+      const prey = sim.ramTarget();
       sim.fire(true); audio.play('sabotage', { gain: 0.8 }); setRunning(true);
-      emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${sim.bodies[1] ? sim.bodies[1].name : 'a world'} is rammed into the nexus.`, tone: 'bad' });
+      emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${prey ? `${sim.bodies[1].name} is rammed into ${prey.name}` : 'everything is driven inward'}.`, tone: 'bad' });
     }
     function bomb(id) {
-      state.meddled = true;
+      state.meddled = state.struck = true;
       if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', sub: 'It is in pieces, so there is no core left to detonate.', tone: 'info' });
       else setRunning(true);
     }
@@ -907,7 +968,7 @@
       }
       handleEvents();
       fx.update(advanced, state.running ? dtReal : 0);
-      if (state.running) checkLosses();
+      if (state.running) { checkLosses(); checkClear(); checkTipped(); groupUp(advanced); }
 
       // beams
       fx.beams = null;
@@ -955,12 +1016,37 @@
     const toScreen = (x, y) => ({ x: (x - cam.x) * cam.zoom + renderer.width / 2, y: (y - cam.y) * cam.zoom + renderer.height / 2 });
     const toWorld = (x, y) => ({ x: (x - renderer.width / 2) / cam.zoom + cam.x, y: (y - renderer.height / 2) / cam.zoom + cam.y });
 
+    // next to a giant, Earth is a few pixels wide: it gets a ring around it, and its name and arrow keep clear
+    const isTiny = b => b.R * cam.zoom < 5;
+    const standoff = b => (isTiny(b) ? 24 : Math.min(b.R * cam.zoom, 70) + 10);
+
+    /* Worlds that have run together get one name between them. Map: body id -> time spent overlapping */
+    function groupUp(dt) {
+      if (!sim.impacted) return;
+      for (const a of sim.bodies) for (const b of sim.bodies) {
+        if (b.id <= a.id) continue;
+        const key = a.id * 64 + b.id, t = state.groups.get(key) || 0, d = Math.hypot(a.cx - b.cx, a.cy - b.cy) / (a.R + b.R);
+        const gone = a.absorbed || b.absorbed || a.destroyed || b.destroyed;
+        state.groups.set(key, gone || d > 1.25 ? 0 : d < 0.95 ? Math.min(2, t + dt) : t);
+      }
+    }
+    // the worlds stuck to b, itself included
+    function groupOf(b) {
+      const g = [b];
+      for (let i = 0; i < g.length; i++) for (const q of sim.bodies) {
+        if (g.includes(q)) continue;
+        const [lo, hi] = q.id < g[i].id ? [q, g[i]] : [g[i], q];
+        if (state.groups.get(lo.id * 64 + hi.id) >= 2) g.push(q);
+      }
+      return g;
+    }
+
     const arrowScale = () => 34 / Math.max(1, Math.pow(sim.scale, 0.15));     // pixels per speed unit
     function arrowTip(b) {
       const c = toScreen(b.cx, b.cy);
       const v = Math.hypot(b.vx, b.vy);
       const ang = v > 1e-3 ? Math.atan2(b.vy, b.vx) : Math.atan2(-b.cy, -b.cx);
-      const start = Math.min(b.R * cam.zoom, 70) + 10;
+      const start = standoff(b);
       const len = start + v * arrowScale();
       return { c, x: c.x + Math.cos(ang) * len, y: c.y + Math.sin(ang) * len, ang, start, speed: v * U.V0_KMS };
     }
@@ -990,13 +1076,27 @@
         ctx.setLineDash([]);
       }
 
+      const tags = [];
       for (const b of live) {
         const p = toScreen(b.cx, b.cy), rPx = b.R * cam.zoom;
-        if (b.intact < 0.55 || b.sinkingInto) continue;            // no labels on wreckage
+        if (b.sinkingInto) continue;
+        const group = groupOf(b), lead = group.reduce((m, q) => (q.M > m.M || (q.M === m.M && q.id < m.id) ? q : m), b);
+        if (group.length > 1) {
+          if (lead !== b || !opts.labels) continue;
+          let M = 0, x = 0, y = 0, top = Infinity;
+          for (const q of group) { M += q.M; x += q.M * q.cx; y += q.M * q.cy; }
+          x = toScreen(x / M, 0).x; y = toScreen(0, y / M).y;
+          for (const q of group) top = Math.min(top, toScreen(0, q.cy - q.R).y);
+          if (x > -20 && x < W + 20 && y > -20 && y < H + 20) text(ctx, b.M > 0.7 * M ? b.name : 'merged world', x, Math.max(y - H * 0.42, top) - 13, skin.name(b), skin.nameSize);
+          continue;
+        }
+        if (b.intact < 0.55) continue;            // no labels on wreckage
+        if (p.x < -rPx - 12 || p.x > W + rPx + 12 || p.y < -rPx - 12 || p.y > H + rPx + 12) continue;      // nor for what is out of the picture
+        if (isTiny(b)) { ctx.strokeStyle = skin.name(b); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.stroke(); }
         if (showArrows() && !(options.touch && sim.impacted) && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
           const t = arrowTip(b);
           const setup = !state.running;
-          const h = setup ? 12 : 8, x0 = p.x + Math.cos(t.ang) * Math.min(rPx, t.start - 10), y0 = p.y + Math.sin(t.ang) * Math.min(rPx, t.start - 10);
+          const h = setup ? 12 : 8, off = isTiny(b) ? 11 : Math.min(rPx, t.start - 10), x0 = p.x + Math.cos(t.ang) * off, y0 = p.y + Math.sin(t.ang) * off;
           const arrow = (color, grow) => {
             ctx.strokeStyle = ctx.fillStyle = color;
             ctx.lineJoin = 'miter';
@@ -1016,19 +1116,25 @@
             ctx.beginPath(); ctx.arc(t.x, t.y, options.touch ? 17 : 11, 0, Math.PI * 2);
             ctx.strokeStyle = skin.handle; ctx.lineWidth = 1.5; ctx.stroke();
             const tag = `${t.speed.toFixed(1)} km/s`;
-            if (ink) { if (!sim.impacted) text(ctx, tag, t.x + Math.cos(t.ang) * 56, t.y + Math.sin(t.ang) * 30, skin.value, skin.valueSize); }
+            if (ink) {
+              const x = t.x + Math.cos(t.ang) * 56; let y = t.y + Math.sin(t.ang) * 30;
+              for (let n = 0; n < 3 && tags.some(q => Math.abs(q[0] - x) < 74 && Math.abs(q[1] - y) < 18); n++) y += 20;
+              tags.push([x, y]);
+              if (!sim.impacted) text(ctx, tag, x, y, skin.value, skin.valueSize);
+            }
             else if (!options.touch || (drag.mode === 'aim' && drag.body === b)) text(ctx, tag, t.x, t.y + (options.touch ? -30 : 26), skin.value, skin.valueSize);
           }
           ctx.globalAlpha = 1;
         }
         if (opts.labels) {
-          const y = p.y - Math.min(rPx, H * 0.42) - 13;
+          const y = p.y - Math.max(isTiny(b) ? 12 : 0, Math.min(rPx, H * 0.42)) - 13;
           text(ctx, b.name, p.x, y, skin.name(b), skin.nameSize);
         }
       }
 
       if (opts.labels) for (const q of sim.holes) {
         const p = toScreen(q.x, q.y);
+        if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue;
         text(ctx, 'black hole', p.x, ink ? p.y + Math.max(12, q.rc * 1.3 * cam.zoom) * 1.7 + 20 : p.y - Math.max(q.rc * cam.zoom, 12) - 10, skin.hole, skin.valueSize);
       }
 
@@ -1087,7 +1193,7 @@
     function dragAim(x, y) {
       const b = drag.body, c = toScreen(b.cx, b.cy);
       const dx = x - c.x, dy = y - c.y, d = Math.hypot(dx, dy) || 1;
-      const start = Math.min(b.R * cam.zoom, 70) + 10;
+      const start = standoff(b);
       const v = Math.min(45 / U.V0_KMS, Math.max(0, d - start) / arrowScale());
       sim.aim(b.id, dx / d * v, dy / d * v);
       if (sim.time === 0 && b.slot >= 0) cfg.aims[b.slot] = { vx: dx / d * v, vy: dy / d * v };

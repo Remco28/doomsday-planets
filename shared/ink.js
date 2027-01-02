@@ -665,7 +665,7 @@
       print: H.program(FULL_VS.replace(/v_uv/g, 'v_at'), PRINT_FS), hole: H.program(HOLE_VS, HOLE_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
 
     const empty = gl.createVertexArray();
     const rocks = H.stream([4, 4], true), marks = H.stream([4, 4, 4], true), lines = H.stream([2], false);
@@ -820,6 +820,7 @@
     }
 
     const MATS = [hex('#8b9099'), hex('#94705a'), hex('#a3927f'), hex('#a9dcef'), C.paper, C.paper, hex('#a59f98')];
+    const CRUST = [hex('#7a5a47'), hex('#684a3b'), hex('#b3361f'), hex('#2a1e1a')];
     const heatOf = T => Math.max(0, Math.min(1, (T - 1200) / 11000));
 
     function draw(sim, view) {
@@ -843,13 +844,20 @@
         fieldData[k] = x; fieldData[k + 1] = y; fieldData[k + 2] = r; fieldData[k + 3] = heat;
         fieldData[k + 4] = c[0]; fieldData[k + 5] = c[1]; fieldData[k + 6] = c[2]; fieldData[k + 7] = w;
       };
+      const crust = packed(s);
       for (const b of sim.bodies) {
         const own = b.type === 'earth' ? MATS[2] : inks[b.type][b.type === 'jupiter' || b.type === 'saturn' ? 1 : 0];
+        // a world melted through but still whole is a round drop, not the hexagon its particles sit in
+        if (b.def.kind === 'rocky' && !b.destroyed && !b.absorbed && b.intact > 0.95 && b.avgTemp > 4000) for (let k = 0; k < 30; k++) {
+          const a = k * 0.20944;
+          addField(b.cx + Math.cos(a) * b.R * 0.8, b.cy + Math.sin(a) * b.R * 0.8, b.R * 0.13, heatOf(b.avgTemp), C.red, 0.3);
+        }
         for (let i = b.start; i < b.end; i++) {
           if (!s.alive[i] || (used[i] && !damaged[i])) continue;
           const T = s.temp[i], mat = s.mat[i], r = s.rad[i];
           const gas = mat === 4 || mat === 5 || (s.boiled[i] && mat === 3);
           if (gas && T < 3500) { addField(s.px[i], s.py[i], r * (mat === 3 ? 0.9 : 0.62), -1, mat === 3 ? MATS[3] : own, mat === 3 ? 0.85 : 0.6); continue; }      // torn-off gas is a wisp, not a ball
+          if (ground[i] && T < 2600 && (T > 1500 || (i * 0.7548777) % 1 > 0.07)) continue;      // packed rock is ground, with a few boulders on it
           if (T > 1500 && !(mat === 3 && !s.boiled[i])) { addField(s.px[i], s.py[i], r * 0.95, heatOf(T), C.red, used[i] ? 0.3 : s.boiled[i] ? 0.95 : 0.55); continue; }
           const shallow = s.u[i] * s.u[i] + s.v[i] * s.v[i] > 0.72;
           const c = shallow ? own : MATS[mat], k = nRock++ * 8, q = (i * 0.7548777) % 1;
@@ -915,6 +923,7 @@
           mark(SLIVER, (a.x + q.x) / 2, (a.y + q.y) / 2, (q.x - a.x) * 0.6, (q.y - a.y) * 0.6, 2.6 * f * px, C.paper);
         }
       }
+      for (const pass of [3, 0, 1, 2]) for (const { i, k } of crust) if (k === pass) mark(DOT, s.px[i], s.py[i], 0, 0, s.rad[i] * (pass === 1 ? 1.6 : pass === 2 ? 1.5 : 2.1), CRUST[k], 1, 244);
       const ringGrains = front => { for (const g of fx.rings) if (g.z > 0 === front) mark(DOT, g.x, g.y, 0, 0, Math.max(g.size * 1.15, 0.75 * px), g.shade || (g.shade = g.a > 0.42 ? C.paper : hex('#d9bd86')), 1, front ? 1 + g.of % 46 : 0); };
       ringGrains(false);
       for (const b of sim.bodies) {
@@ -1084,7 +1093,7 @@
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && maps.has(BODIES[type].look || type),
+      gl, ctx, resize, draw, thumbnail, axes, advance, painted: type => ready && maps.has(BODIES[type].look || type),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }, get quality() { return ss; }
     };
   }

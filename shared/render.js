@@ -566,7 +566,7 @@
     gl.bindVertexArray(null);
 
     const grainData = new Float32Array(Lab.sim.MAX * 9);
-    const { meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
     let spriteData = new Float32Array(10 * 6000);
 
     /* planet surfaces */
@@ -708,6 +708,8 @@
     const matColor = MATERIALS.map(m => hexRgb(m.color));
     matColor[0] = hexRgb([139, 144, 153]); matColor[1] = hexRgb([148, 112, 90]);      // cold iron and mantle rock
 
+    const CRUST = [[150, 104, 74], [122, 82, 60], [200, 56, 34], [66, 42, 36]].map(hexRgb);
+
     /* ---------- one frame ---------- */
 
     function draw(sim, view) {
@@ -785,11 +787,16 @@
         if (isFluid(b)) { for (let i = b.start; i < b.end; i++) used[i] = fluidIn[i]; continue; }
         sortMatter(b);
       }
+      // rock that has settled into one lump is drawn as solid ground, with only a few boulders left on it
+      const crust = packed(s);
+      for (const pass of [3, 0, 1, 2]) for (const { i, k } of crust) if (k === pass) { const c = CRUST[k]; sprite(s.px[i], s.py[i], 0, 0, s.rad[i] * (pass === 1 ? 1.6 : pass === 2 ? 1.5 : 2.1), 4, c[0], c[1], c[2], 1); }
+      flushSprites(view, false);
       let n = 0;
       for (const b of sim.bodies) {
         const type = b.type;
         for (let i = b.start; i < b.end; i++) {
           if (!s.alive[i] || (used[i] && !damaged[i])) continue;
+          if (ground[i] && s.temp[i] < 2600 && (s.temp[i] > 1500 || (i * 0.7548777) % 1 > 0.07)) continue;
           const mat = s.mat[i];
           const shallow = s.u[i] * s.u[i] + s.v[i] * s.v[i] > 0.72;
           const c = shallow && mat !== 4 ? surfaceColor[type] : (mat === 4 ? surfaceColor[type] : matColor[mat]);
@@ -958,7 +965,7 @@
     }
 
     return {
-      gl, ctx, resize, draw, thumbnail, advance, painted: type => ready && surfaces.has(BODIES[type].look || type) && (type !== 'earth' || surfaces.has('clouds')),
+      gl, ctx, resize, draw, thumbnail, axes, advance, painted: type => ready && surfaces.has(BODIES[type].look || type) && (type !== 'earth' || surfaces.has('clouds')),
       get width() { return W; }, get height() { return Hh; }, get scale() { return scale; }
     };
   }

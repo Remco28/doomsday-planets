@@ -412,7 +412,7 @@
       cam.auto = true; cam.follow = 'com'; state.cine = 0;
       emit('camera');
       audio.play('rubble', { gain: 0.35 });
-      emit('banner', { title: 'MANY YEARS LATER', sub: 'We skip ahead. This part is staged, not calculated: the rubble left in orbit gathers into a moon.', tone: 'info' });
+      emit('banner', { title: 'MANY YEARS LATER', clear: true, sub: 'We skip ahead. This part is staged, not calculated: the rubble left in orbit gathers into a moon.', tone: 'info' });
     }
     function placeTale(dt) {
       const t = state.tale, g = t.g, GM = g.M * Math.max(0, sim.settings.gravity), moonR = BODIES.moon.R;
@@ -453,7 +453,7 @@
       if (!sim.addMoon(t.g, t.far, t.angle, t.sense, 'Moon')) return;
       state.lostSeen.add(1);
       emit('loaded');
-      emit('banner', { title: 'THE MOON', sub: 'It was born about 16 times closer to Earth than it is now, and it has been drifting away ever since.', tone: 'info' });
+      emit('banner', { title: 'THE MOON', clear: true, sub: 'It was born about 16 times closer to Earth than it is now, and it has been drifting away ever since.', tone: 'info' });
     }
 
     /* ----- putting the sliders back ----- */
@@ -523,7 +523,7 @@
       if (!isFinite(minX)) { const b = live.reduce((p, q) => (q.M > p.M ? q : p)), r = b.R * 2.5; minX = b.cx - r; maxX = b.cx + r; minY = b.cy - r; maxY = b.cy + r; }
       // keep a black hole in the picture while it is near the action
       if (!instant) for (const q of sim.holes) if (Math.hypot(q.x - cx, q.y - cy) < 11 * Math.max(1, sim.scale)) {
-        const r = 2.5 * q.rc;
+        const r = 4 * q.rc + 0.5;
         minX = Math.min(minX, q.x - r); maxX = Math.max(maxX, q.x + r); minY = Math.min(minY, q.y - r); maxY = Math.max(maxY, q.y + r);
       }
       if (state.tale && state.tale.done !== 'spoiled') {      // room for the whole orbit, so the view holds still
@@ -550,7 +550,7 @@
       state.trauma = state.flash = state.cine = state.slowHold = state.glitch = 0;
       state.pendingFreeze = null;
       state.tale = null; state.taleWait = 0; state.hitAt = 0; state.meddled = false;
-      state.one = new Map(); state.parted = state.eatenOnce = false; state.pole = state.iron = null; state.clear = state.held = state.struck = false; state.groups = new Map(); state.tipped = false;
+      state.one = new Map(); state.parted = state.eatenOnce = false; state.blown = 0; state.pole = state.iron = null; state.clear = state.held = state.struck = false; state.groups = new Map(); state.tipped = false;
       state.lostSeen = new Set();
       state.crimson = 0.04;
       cam.auto = true; cam.follow = 'com';
@@ -831,6 +831,15 @@
     function checkParted() {
       if (!sim.impacted || sim.holes.length || state.held || state.tale) return;
       const list = sim.bodies.filter(stands), G = sim.settings.gravity;
+      if (!list.length) {      // nothing whole is left: say why before the pieces fade into empty space
+        if (!state.blown) { state.blown = sim.time; return; }
+        if (state.parted !== 'blown' && sim.time > state.blown + 4 && sim.fate().escaped > 50) {
+          state.parted = 'blown';
+          emit('banner', { title: 'BLOWN APART', clear: true, tone: 'info', sub: 'Most of the pieces are moving faster than gravity can pull them back, so no world will form here again.' });
+        }
+        if (state.parted === 'blown' && sim.time > state.blown + 7) { state.held = true; setRunning(false); }
+        return;
+      }
       if (list.length < 2) return;
       let near = Infinity;
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -895,11 +904,11 @@
       state.meddled = true;
       const prey = sim.ramTarget();
       sim.fire(true); audio.play('sabotage', { gain: 0.8 }); setRunning(true);
-      emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${prey ? `${sim.bodies[1].name} is rammed into ${prey.name}` : 'everything is driven inward'}.`, tone: 'bad' });
+      emit('banner', { title: 'DOOM SABOTAGE', sub: `Thrust reversed: ${prey ? `${sim.bodies[1].name} is rammed toward ${prey.name}` : 'everything is driven inward'}.`, tone: 'bad' });
     }
     function bomb(id) {
       state.meddled = state.struck = true;
-      if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', sub: 'It is in pieces, so there is no core left to detonate.', tone: 'info' });
+      if (!sim.detonate(id)) emit('banner', { title: 'TARGET ALREADY GONE', clear: true, sub: 'It is in pieces, so there is no core left to detonate.', tone: 'info' });
       else setRunning(true);
     }
 
@@ -970,7 +979,7 @@
         const p = 1 - state.cine / state.cineDur;
         // but not when a giant already fills the picture, or half of it would slide out of view
         const big = sim.bodies.reduce((m, b) => (stands(b) ? Math.max(m, b.R) : m), 0), fills = 2 * big * cam.tz / Math.min(renderer.width, renderer.height);
-        const amt = Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.75 - fills) / 0.35));
+        const amt = sim.holes.length ? 0 : Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.75 - fills) / 0.35));
         goal = cam.tz * (1 + 0.5 * amt);
         cam.x += (state.cineFocus.x - cam.x) * k * 0.45 * amt;
         cam.y += (state.cineFocus.y - cam.y) * k * 0.45 * amt;
@@ -1099,7 +1108,8 @@
         if (b.id <= a.id) continue;
         const key = a.id * 64 + b.id, t = state.groups.get(key) || 0, d = Math.hypot(a.cx - b.cx, a.cy - b.cy) / (a.R + b.R);
         const gone = a.absorbed || b.absorbed || a.destroyed || b.destroyed;
-        const k = gone || d > 1.25 ? 0 : d < 0.95 ? Math.min(2, t + dt) : t;
+        const held = (a.vx - b.vx) ** 2 + (a.vy - b.vy) ** 2 < 2 * sim.settings.gravity * (a.M + b.M) / (d * (a.R + b.R));      // too slow to part again
+        const k = gone || d > 1.25 ? 0 : d < 0.95 ? Math.min(2, t + dt * (held ? 4 : 1)) : t;
         state.groups.set(key, k);
         if (k >= 2) for (const q of [a, b]) state.one.set(q.id, groupName(groupOf(q)));
         else if (d > 1.25 && !gone) { state.one.delete(a.id); state.one.delete(b.id); }
@@ -1170,7 +1180,7 @@
           if (x > -20 && x < W + 20 && y > -20 && y < H + 20) text(ctx, groupName(group), x, Math.max(y - H * 0.42, top) - 13, skin.name(b), skin.nameSize);
           continue;
         }
-        if (b.intact < 0.55) continue;            // no labels on wreckage
+        if (b.intact < 0.55 && !(b.intact > 0.25 && live.every(q => q.M <= b.M))) continue;            // no labels on wreckage, except the main world left
         if (p.x < -rPx - 12 || p.x > W + rPx + 12 || p.y < -rPx - 12 || p.y > H + rPx + 12) continue;      // nor for what is out of the picture
         if (isTiny(b)) { ctx.strokeStyle = skin.name(b); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.stroke(); }
         if (showArrows() && !(options.touch && sim.impacted) && (!state.running || Math.hypot(b.vx, b.vy) > 0.15)) {
@@ -1197,8 +1207,10 @@
             ctx.strokeStyle = skin.handle; ctx.lineWidth = 1.5; ctx.stroke();
             const tag = `${t.speed.toFixed(1)} km/s`;
             if (ink) {
-              const x = t.x + Math.cos(t.ang) * 56; let y = t.y + Math.sin(t.ang) * 30;
-              for (let n = 0; n < 3 && tags.some(q => Math.abs(q[0] - x) < 74 && Math.abs(q[1] - y) < 18); n++) y += 20;
+              // clear of the edges, the other labels and the arrow tips
+              const x = Math.max(48, Math.min(W - 48, t.x + Math.cos(t.ang) * 56)), y0 = Math.max(16, Math.min(H - 16, t.y + Math.sin(t.ang) * 30)); let y = y0;
+              const taken = y => tags.some(q => Math.abs(q[0] - x) < 90 && Math.abs(q[1] - y) < 20) || live.some(q => { const e = arrowTip(q); return Math.abs(e.x - x) < 54 && Math.abs(e.y - y) < 20; });
+              for (let n = 1; n < 12 && taken(y); n++) y = y0 + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 12;
               tags.push([x, y]);
               if (!sim.impacted) text(ctx, tag, x, y, skin.value, skin.valueSize);
             }
@@ -1238,7 +1250,7 @@
         ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 7, y + dy * 7); ctx.lineTo(x + dx * 21, y + dy * 21); }
         ctx.stroke();
-        if (hit) text(ctx, hit.piece ? 'target: debris' : `target: ${hit.body.name}`, x, y + 34, skin.aimText, skin.valueSize);
+        if (hit) text(ctx, hit.piece ? 'target: debris' : hit.gap * cam.zoom > 14 ? `hits the nearest: ${hit.body.name}` : `target: ${hit.body.name}`, x, y + 34, skin.aimText, skin.valueSize);
       }
 
       if (drag.mode === 'sling') {

@@ -281,7 +281,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <h3>Keys</h3>
       <div class="keys">
         <span><kbd>Space</kbd> launch, pause</span><span><kbd>R</kbd> rewind</span><span><kbd>A</kbd> aim by hand</span><span><kbd>F</kbd> stop at impact</span>
-        <span><kbd>1</kbd> to <kbd>0</kbd> scenes</span><span><kbd>.</kbd> one small step</span><span><kbd>P</kbd> cannons</span><span><kbd>D</kbd> sabotage</span><span><kbd>B</kbd> core bomb</span><span><kbd>C</kbd> see everything</span>
+        <span><kbd>1</kbd> to <kbd>0</kbd> scenes</span><span><kbd>.</kbd> one small step</span><span><kbd>Shift</kbd>+drag throw a world</span><span><kbd>P</kbd> cannons</span><span><kbd>D</kbd> sabotage</span><span><kbd>B</kbd> core bomb</span><span><kbd>C</kbd> see everything</span>
         <span><kbd>H</kbd> close or open the drawer</span><span><kbd>M</kbd> sound</span><span><kbd>Esc</kbd> put weapons away</span>
       </div>
       <p class="quiet" style="margin-top:14px">In the picture: drag an arrow’s tip to aim it, drag space to look around, scroll to zoom.</p>
@@ -476,7 +476,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const facts = [['Mass', `${formatSci(def.massKg * massScale)} kg`], ['Radius', `${Math.round(def.radiusKm * Math.cbrt(massScale)).toLocaleString()} km`],
       ['Escape speed', `${(def.escKms * Math.cbrt(massScale)).toFixed(1)} km/s`], ['Binding energy', `${formatSci(def.bindingJ * Math.pow(massScale, 5 / 3))} J`]];
     $('facts').innerHTML = facts.map(([a, b]) => `<tr><td>${a}</td><td class="measure">${rich(b)}</td></tr>`).join('');
-    $('factText').textContent = `${def.fact} ${def.breakup}`;
+    $('factText').textContent = `${def.fact} ${def.breakup}${massScale === 1 ? '' : ` Here it has ${+massScale.toFixed(2)}× its real mass.`}`;
   }
   const formatKm = km => `${(km >= 1000 ? Math.round(km / 100) * 100 : Math.round(km / 5) * 5).toLocaleString()} km`;
 

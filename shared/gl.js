@@ -30,6 +30,21 @@
    * all) otherwise write out every pass of every loop and can spend many seconds on it. */
   const MAP_NOISE = 'uniform int u_six, u_one;' + NOISE3.replace('i < 6', 'i < u_six');
 
+  /* How far a point of a globe is from a burn mark's middle: under 1 is inside it. Measured over the curved ground,
+   * so a mark narrows toward the edge of the disc. The edge is uneven like a stain, never a repeating pattern. On a
+   * giant the winds draw the mark out along the cloud bands and then thin it away; on rock it stays. */
+  const MARK = `
+  float burnMark(vec3 p, vec4 s, mat3 tilt, int kind, sampler2D noise) {
+    vec3 S = tilt * vec3(s.x, -s.y, sqrt(max(0.0, 1.0 - dot(s.xy, s.xy)))), d = tilt * p - S;
+    vec3 east = normalize(vec3(S.z + 1e-4, 0.0, -S.x));
+    vec2 l = vec2(dot(d, east), dot(d, cross(S, east)));
+    l *= length(d) / max(1e-4, length(l)) / s.w;
+    vec2 seed = vec2(S.y * 3.1, S.y * 7.7);
+    if (kind == 1) l = vec2((l.x + l.y * min(0.8, s.z * 0.03)) / (1.25 + min(1.2, s.z * 0.035)), l.y * 1.4);
+    float uneven = (texture(noise, l * 0.10 + seed).r - 0.5) * 1.3 + (texture(noise, l * vec2(0.22, 0.4) + seed.yx).g - 0.5) * 0.7;
+    return length(l) + uneven + (kind == 1 ? s.z / 50.0 : 0.0);
+  }`;
+
   const CAMERA = `
   uniform vec2 u_cam; uniform float u_zoom; uniform vec2 u_res; uniform vec2 u_shake;
   vec4 project(vec2 w) {
@@ -529,20 +544,28 @@
         }
       }
     }
-    // Dark marks on a giant ride round with its clouds, and go out of sight on the far side
-    function cloudScars(b, face) {
-      const m = axes(b), turn = b.spinPhase - face, c = Math.cos(turn), s = Math.sin(turn), out = [];
-      for (const sc of b.scars) {
-        if (!sc.at) {
-          const l = Math.max(1, Math.hypot(sc.x, sc.y) / 0.94), x = sc.x / l, y = -sc.y / l, z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+    /* Burn marks belong to the ground or clouds they were made in. Each is kept as a place on the globe that is
+     * drawn (`lead`, turned by `spin`), so it goes round with it and out of sight on the far side. When a giant
+     * joins another, only the other's globe is left to draw, so its marks move over from where they were last seen. */
+    function burnMarks(lead, members, spin, ball) {
+      const m = axes(lead), c = Math.cos(spin), s = Math.sin(spin), out = [];
+      for (const b of members) for (const sc of b.scars) {
+        if (sc.on !== lead) {
+          let x = ball ? (sc.px - ball.cx) / ball.R : sc.u, y = ball ? (ball.cy - sc.py) / ball.R : -sc.v;
+          const l = Math.max(1, Math.hypot(x, y) / 0.94);
+          x /= l; y /= l;
+          const z = Math.sqrt(1 - x * x - y * y) * (sc.hidden ? -1 : 1);
           const q = [0, 1, 2].map(r => m[r] * x + m[r + 3] * y + m[r + 6] * z);
-          sc.at = [q[0] * c - q[2] * s, q[1], q[0] * s + q[2] * c];
+          sc.at = [q[0] * c + q[2] * s, q[1], q[2] * c - q[0] * s];
+          sc.on = lead;
         }
-        const q = [sc.at[0] * c + sc.at[2] * s, sc.at[1], sc.at[2] * c - sc.at[0] * s];
+        const q = [sc.at[0] * c - sc.at[2] * s, sc.at[1], sc.at[2] * c + sc.at[0] * s];
         const v = [0, 3, 6].map(k => m[k] * q[0] + m[k + 1] * q[1] + m[k + 2] * q[2]);
-        if (v[2] > 0.05) out.push({ u: v[0], v: -v[1], t: sc.t, size: sc.size * Math.min(1, 0.45 + v[2]) });
+        sc.hidden = v[2] < 0;
+        if (ball) { sc.px = ball.cx + v[0] * ball.R; sc.py = ball.cy - v[1] * ball.R; }
+        if (v[2] > 0.02) out.push({ u: v[0], v: -v[1], t: sc.t, size: sc.size * (ball ? b.R / ball.R : 1) * Math.min(1, v[2] * 2.5) });
       }
-      return out;
+      return out.sort((a, b) => a.t - b.t).slice(-8);
     }
 
     function fluidMesh(g) {
@@ -655,7 +678,7 @@
       return out;
     }
 
-    return { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars };
+    return { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, burnMarks };
   }
 
   // A square grid pulled towards every mass
@@ -689,5 +712,5 @@
     return { verts, count: idx.length };
   }
 
-  Lab.gl = { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb, gridLines, createGeometry };
+  Lab.gl = { LIGHT, FULL_VS, NOISE3, MAP_NOISE, MARK, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb, gridLines, createGeometry };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

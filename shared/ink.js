@@ -5,7 +5,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER } = Lab.data;
-  const { FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint } = Lab.gl;
+  const { FULL_VS, NOISE3, MAP_NOISE, MARK, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint } = Lab.gl;
 
   // the sun sits nearer the reader than in the phone version, for a slimmer shadow
   const LIGHT = (v => { const l = Math.hypot(...v); return v.map(c => c / l); })([-0.50, 0.52, 0.72]);
@@ -198,6 +198,7 @@
     float g = length(vec2(dFdx(f), dFdy(f)));
     return step(abs(f - 0.5), g * w * u_ss * 0.5) * step(0.00002, g);
   }
+  ${MARK}
   float dots(vec2 px, float cell) {        // distance to the nearest halftone dot, 0..1
     vec2 q = mat2(0.7071, 0.7071, -0.7071, 0.7071) * px / cell;
     return length(fract(q) - 0.5) * 1.4142;
@@ -209,6 +210,7 @@
 
     vec2 uv = v_uv;
     float burn = -1.0, ember = -1.0, ripple = 0.0;
+    vec3 globe = vec3(uv.x, -uv.y, sqrt(max(0.0, 1.0 - r * r)));
     for (int i = 0; i < 8; i++) {
       if (i >= u_nScars) break;
       vec4 s = u_scars[i];
@@ -219,11 +221,9 @@
         uv += d / dl * sin((dl - ring) * 46.0) * 0.022 * wave;
         for (int k = 0; k < 3; k++) ripple = max(ripple, step(abs(dl - ring + float(k) * 0.05), (0.008 - 0.002 * float(k)) * amp));
       }
-      float ang = atan(d.y, d.x);
-      float jag = 0.62 + 0.9 * abs(fract(ang * 1.9 + s.x * 7.0) - 0.5) + 0.5 * texture(u_noise, d * 1.7 + s.xy).r;
-      float heal = max(0.0, 1.0 - age / 50.0);
-      burn = max(burn, s.w * heal * jag * 0.9 - dl);
-      ember = max(ember, s.w * jag * 0.62 * exp(-age * (u_kind == 1 ? 0.9 : 0.22)) - dl);
+      float from = burnMark(globe, s, u_tilt, u_kind, u_noise);
+      burn = max(burn, (1.0 - from) * s.w);
+      ember = max(ember, (0.9 * exp(-age * (u_kind == 1 ? 0.9 : 0.22)) - from) * s.w);
     }
 
     float z = sqrt(max(0.0, 1.0 - min(1.0, dot(uv, uv))));
@@ -252,6 +252,8 @@
       ink = max(ink, line(0.5 + s, 1.3));
     }
 
+    if (burn > 0.0) { col = BLACK; ink = 1.0; }          // soot; ground or gas hot enough to glow shows through it
+
     // molten rock: the crust splits into black plates with fire between them
     float T = v_temp;
     if (u_kind == 1) T = 400.0 + (T - 400.0) * (0.25 + 1.5 * texture(u_noise, v_uv * 0.55 + 0.2).r);      // ragged edges to the heat
@@ -272,7 +274,6 @@
       } else if (u_kind == 0 && f0 > 0.5 - 0.30 * melt) ink = 1.0;
       ink = max(ink, line(f0, 1.6 * brush));
     }
-    if (burn > 0.0) { col = u_kind == 1 ? u_a * 0.0 + BLACK : BLACK; ink = ember > 0.0 ? 0.0 : 1.0; }
     if (ember > 0.0) { col = ember > 0.045 ? YELLOW : RED; ink = max(0.0, line(0.5 + ember, 1.4)); }
 
     // the shadow: solid black with a narrow band of halftone at its edge
@@ -665,7 +666,7 @@
       print: H.program(FULL_VS.replace(/v_uv/g, 'v_at'), PRINT_FS), hole: H.program(HOLE_VS, HOLE_FS), copy: H.program(FULL_VS, COPY_FS)
     };
     const { noiseTex, smoothTex } = noiseTextures(gl, H);
-    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, burnMarks } = Lab.gl.createGeometry();
 
     const empty = gl.createVertexArray();
     const rocks = H.stream([4, 4], true), marks = H.stream([4, 4, 4], true), lines = H.stream([2], false);
@@ -808,7 +809,7 @@
       gl.uniform2f(u.u_weight, WEIGHT[type][0] * fine, WEIGHT[type][1] * fine);
       gl.uniform1f(u.u_scorch, o.scorch || 0);
       gl.uniform1i(u.u_kind, BODIES[type].kind === 'rocky' ? 0 : 1);
-      const scars = (o.scars || []).slice(-8);
+      const scars = o.scars || [];
       scars.forEach((s, i) => scarU.set([s.u, s.v, o.time - s.t, s.size], i * 4));
       gl.uniform1i(u.u_nScars, scars.length);
       gl.uniform4fv(u.u_scars, scarU);
@@ -968,9 +969,10 @@
         if (g) g.R *= size;
         const m = g ? fluidMesh(g) : buildMesh(s, b);
         if (!m.indices) continue;
+        const spin = FACE[b.type] - b.spinPhase + b.id * (b.type === 'earth' ? 1.75 : 0);
         world(view, b.type, {
-          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R: R * size, scorch: g ? 0 : scorch(b, sim.time), axes: axes(b), spin: FACE[b.type] - b.spinPhase + b.id * (b.type === 'earth' ? 1.75 : 0), id: 1 + b.id % 46, ss, time: sim.time,
-          fade: 1, scars: g ? [].concat(...g.members.map(x => cloudScars(x, FACE[x.type]))) : b.scars
+          x: g ? g.cx : b.cx, y: g ? g.cy : b.cy, R: R * size, scorch: g ? 0 : scorch(b, sim.time), axes: axes(b), spin, id: 1 + b.id % 46, ss, time: sim.time,
+          fade: 1, scars: burnMarks(b, g ? g.members : [b], spin, g)
         }, m);
       }
 

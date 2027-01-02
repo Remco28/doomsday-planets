@@ -767,7 +767,7 @@
       let u = (dx * c - dy * sn) / g.R, v = (dx * sn + dy * c) / g.R;
       const len = Math.hypot(u, v);
       if (len > 0.9) { u *= 0.9 / len; v *= 0.9 / len; }
-      g.scars.push({ u, v, x: dx / g.R, y: dy / g.R, t: sim.time, size: Math.min(0.5, Math.max(0.02, size)) });
+      g.scars.push({ u, v, px: x, py: y, t: sim.time, size: Math.min(0.5, Math.max(0.02, size)) });
       if (g.scars.length > 8) g.scars.shift();
     }
 

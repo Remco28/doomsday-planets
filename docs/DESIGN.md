@@ -28,6 +28,7 @@ Planets add at most three flat inks of their own.
   - Color follows temperature: white only for the first hottest moments, then yellow, red and dark crust. Melted rock is never white or blue.
   - A big hit sears the whole surface. Oceans and clouds give way to brown crust, spreading from the wound.
   - Burned surfaces stay burned. A world that cools goes dark; seas, forests and clouds do not come back.
+  - A burn mark belongs to the ground or clouds it was made in and turns with them. It is an uneven stain, never a regular shape, and it never covers anything hot enough to glow. On a giant the winds draw it out along the bands and it fades.
   - Bands and storms always run around a giant's spin axis, and rings lie around its equator, passing behind and in front. A hit may tip the axis; the picture never rolls like a wheel.
   - Gas torn off a giant is a wisp, never a ball or a boulder, on both pages. Giants get a fireball and a bruise, never a crater.
   - A hot mark on a giant fades before the clouds can be seen turning underneath it.

@@ -4,7 +4,7 @@
   'use strict';
   const Lab = root.Lab;
   const { BODIES, BODY_ORDER, MATERIALS } = Lab.data;
-  const { LIGHT, FULL_VS, NOISE3, MAP_NOISE, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb } = Lab.gl;
+  const { LIGHT, FULL_VS, NOISE3, MAP_NOISE, MARK, CAMERA, createContext, noiseTextures, tiltMatrix, ringPoint, hexRgb } = Lab.gl;
 
 
   const PALETTE = ('050816 0b1030 131c52 24378c 2156c8 3d8bf0 7cc4ff d4f1ff 1c7a8c 58c9c8 a6ece2 1d6b34 4caf3a a5d84a ' +
@@ -215,6 +215,7 @@
   uniform int u_nScars;
   uniform float u_scorch;       // how seared
   ${LAVA}
+  ${MARK}
   vec2 lonlat(vec3 q, float spin) {
     return vec2(fract((atan(q.x, q.z) + spin) / 6.2831853), asin(clamp(q.y, -1.0, 1.0)) / 3.14159265 + 0.5);
   }
@@ -225,6 +226,7 @@
     if (cover <= 0.0) discard;
 
     vec2 uv = v_uv;
+    vec3 globe = vec3(uv.x, -uv.y, sqrt(max(0.0, 1.0 - r * r)));
     float dark = 0.0; vec3 scarGlow = vec3(0.0); float ripple = 0.0;
     for (int i = 0; i < 8; i++) {
       if (i >= u_nScars) break;
@@ -236,8 +238,7 @@
         uv += d / dl * sin((dl - ring) * 55.0) * 0.025 * wave;
         ripple += exp(-pow((dl - ring) * 42.0, 2.0)) * max(0.0, 1.0 - age / 6.0);
       }
-      float jag = texture(u_noise, uv * 0.55 + float(i) * 0.13).r - 0.5;
-      dark = max(dark, smoothstep(s.w, s.w * 0.3, dl + jag * s.w * 0.8) * max(0.0, 1.0 - age / 45.0));
+      dark = max(dark, 1.0 - smoothstep(0.92, 1.0, burnMark(globe, s, u_tilt, u_kind, u_noise)));
       scarGlow += vec3(2.6, 1.1, 0.3) * exp(-age * 0.7) * smoothstep(s.w * 0.8, 0.0, dl);
       if (u_kind == 0) scarGlow += vec3(1.4, 0.5, 0.15) * exp(-pow((dl - s.w) * 30.0, 2.0)) * exp(-age * 0.25);
     }
@@ -566,7 +567,7 @@
     gl.bindVertexArray(null);
 
     const grainData = new Float32Array(Lab.sim.MAX * 9);
-    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, cloudScars } = Lab.gl.createGeometry();
+    const { packed, ground, meshData, indexData, used, damaged, fluidIn, isFluid, sortMatter, buildMesh, buildFluids, fluidMesh, ballMesh, scorch, axes, turnWorlds, burnMarks } = Lab.gl.createGeometry();
     let spriteData = new Float32Array(10 * 6000);
 
     /* planet surfaces */
@@ -846,7 +847,7 @@
         const b = item.b;
         const m = item.g ? fluidMesh(item.g) : buildMesh(s, b);
         if (!m.indices) continue;
-        const scars = item.g ? [].concat(...item.g.members.map(x => cloudScars(x, 0))).slice(-8) : b.scars;
+        const scars = burnMarks(b, item.g ? item.g.members : [b], -b.spinPhase, item.g);
         const sear = item.g ? 0 : scorch(b, sim.time);
         planetUniforms(b.type, item.R, b.atm * (1 - sear), -b.spinPhase, item.R * zoom, scars, sim.time, item.g ? item.g.fade : 1, sear, axes(b));
         gl.bindVertexArray(mesh.vao);

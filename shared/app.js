@@ -171,10 +171,11 @@
       const b = target || kinds[0];
       const U0 = b ? bindingOf(b) : BODIES.earth.bindingJ;
       const ratio = Math.pow(10, p), E = ratio * U0;
-      const effect = ratio < 1e-6 ? 'A flash and a crater. Invisible from space.' :
-        ratio < 0.01 ? 'A huge crater and a spray of molten rock.' :
-        ratio < 0.2 ? 'A wound the size of a continent.' :
-        ratio < 0.9 ? 'Tears off a big chunk of the world.' : ratio < 3 ? 'Enough to pull it apart if none were lost as heat. Plenty will be.' : 'Enough to pull it apart even after the waste.';
+      const among = target ? [target] : kinds, rock = ratio < 1e-7 ? 'A flash, and a crater too small to see from here.' :
+        ratio < 0.01 ? 'A huge crater and a spray of molten rock.' : ratio < 0.2 ? 'A wound the size of a continent.' : 'Tears off a big chunk of the world.';
+      const cloud = ratio < 0.01 ? 'A fireball and a dark bruise in the clouds. There is no ground to leave a crater in.' : ratio < 0.2 ? 'Blows a great plume of gas out of the clouds.' : 'Tears off a big share of its gas.';
+      const solid = !among.length || among.some(k => k.def.kind === 'rocky'), gassy = among.some(k => k.def.kind !== 'rocky');
+      const effect = ratio < 0.9 ? (solid && gassy ? `Rocky worlds: ${rock[0].toLowerCase()}${rock.slice(1)} Giants: ${cloud[0].toLowerCase()}${cloud.slice(1)}` : gassy ? cloud : rock) : ratio < 3 ? 'Enough to pull it apart if none were lost as heat. Plenty will be.' : 'Enough to pull it apart even after the waste.';
       // the dial counts in binding energies, so each kind of world needs its own amount
       if (!target && kinds.length > 1) return {
         title: `${ratio >= 0.1 ? ratio.toFixed(1) : ratio >= 0.001 ? ratio.toPrecision(1) : formatSci(ratio, 0)}× the target’s binding energy`,
@@ -356,7 +357,7 @@
       state.gap = Math.hypot(list[0].cx - (list[1] || list[0]).cx, list[0].cy - (list[1] || list[0]).cy);
       const f = state.forecast = Lab.sim.forecast(list, G, moving ? sim.holes : []);
       // on the way out again: the closest pass is the one that has already happened
-      if (moving && f.outcome === 'MISS' && state.nearest < sim.minGap - 0.05 * sim.scale) { f.past = true; f.gap = Math.min(f.gap, state.nearest); }
+      if (moving && f.outcome === 'MISS' && sim.closest < sim.minGap - 0.05 * sim.scale) { f.past = true; f.gap = Math.min(f.gap, sim.closest); }
     }
 
     /* Plain words for a collision, used by the forecast, the captions and both pages */
@@ -392,7 +393,7 @@
         : f.falling >= 20 ? 'Much of the rubble is on its way back down.'
         : f.merged >= 60 && f.orbit >= 2 ? 'One world, with rubble in orbit. That is how a moon can start.'
         : f.merged >= 60 ? 'They have become one world.' : 'Wreckage in several pieces.';
-      return say + late;
+      return say + (f.coming.length ? ` ${f.coming.map(b => b.name).join(' and ')} ${f.coming.length > 1 ? 'are' : 'is'} still on the way in.` : '') + late;
     }
 
     /* ----- the Moon's story: after the crash, jump ahead and show the rubble gathering. Staged, and it says so ----- */
@@ -470,6 +471,12 @@
       const { approach, angle, dist, stagger } = cfg, { gravity, elasticity } = sim.settings;
       return { approach, angle, dist, stagger, gravity, elasticity, power: state.weapon.power, mass: cfg.slots.map(q => q.massScale) };
     }
+    // a new launch speed changes how long the arrows are, not where you pointed them
+    function setSpeed(kms) {
+      cfg.approach = kms;
+      cfg.aims = cfg.aims.map(q => { if (!q) return q; const v = Math.hypot(q.vx, q.vy) || 1, to = Math.max(0.01, kms) / U.V0_KMS; return { vx: q.vx / v * to, vy: q.vy / v * to }; });
+    }
+    const byHand = () => cfg.aims.some(q => q && Math.abs(Math.hypot(q.vx, q.vy) * U.V0_KMS - cfg.approach) > 0.05);
     // what: 'approach', 'angle', 'dist', 'stagger', 'gravity', 'elasticity', ['mass', slot], ['power', weapon] or nothing for every slider
     function restore(what) {
       const d = defaults(), all = what === undefined, [key, which] = [].concat(what);
@@ -505,12 +512,19 @@
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, M = 0;
       for (const b of live) { cx += b.cx * b.M; cy += b.cy * b.M; M += b.M; }
       cx /= M || 1; cy /= M || 1;
-      const limit = (sim.impacted ? 22 : 60) * Math.max(1, sim.scale);
+      const limit = (sim.impacted ? 34 : 60) * Math.max(1, sim.scale);
       for (const b of live) {
         if (!instant && Math.hypot(b.cx - cx, b.cy - cy) > limit) continue;   // don't chase escapees forever
         const pad = b.R * (b.def.ringSystem ? 2.4 : ink ? 1.25 : 1.5) + (ink ? 0.3 : 0.5);
         minX = Math.min(minX, b.cx - pad); maxX = Math.max(maxX, b.cx + pad);
         minY = Math.min(minY, b.cy - pad); maxY = Math.max(maxY, b.cy + pad);
+      }
+      // everyone has flown off in their own direction: stay with the heaviest
+      if (!isFinite(minX)) { const b = live.reduce((p, q) => (q.M > p.M ? q : p)), r = b.R * 2.5; minX = b.cx - r; maxX = b.cx + r; minY = b.cy - r; maxY = b.cy + r; }
+      // keep a black hole in the picture while it is near the action
+      if (!instant) for (const q of sim.holes) if (Math.hypot(q.x - cx, q.y - cy) < 11 * Math.max(1, sim.scale)) {
+        const r = 2.5 * q.rc;
+        minX = Math.min(minX, q.x - r); maxX = Math.max(maxX, q.x + r); minY = Math.min(minY, q.y - r); maxY = Math.max(maxY, q.y + r);
       }
       if (state.tale && state.tale.done !== 'spoiled') {      // room for the whole orbit, so the view holds still
         const { g, far } = state.tale, d = far * (options.touch ? 1.12 : 1.16);
@@ -536,7 +550,7 @@
       state.trauma = state.flash = state.cine = state.slowHold = state.glitch = 0;
       state.pendingFreeze = null;
       state.tale = null; state.taleWait = 0; state.hitAt = 0; state.meddled = false;
-      state.nearest = Infinity; state.clear = state.held = state.struck = false; state.groups = new Map(); state.tipped = false;
+      state.one = new Map(); state.parted = state.eatenOnce = false; state.pole = state.iron = null; state.clear = state.held = state.struck = false; state.groups = new Map(); state.tipped = false;
       state.lostSeen = new Set();
       state.crimson = 0.04;
       cam.auto = true; cam.follow = 'com';
@@ -614,12 +628,13 @@
           state.lostSeen.add(e.body.id);
           audio.play('swallow', { gain: 0.9, pan: panOf(e.body.cx) });
           emit('banner', { title: `${e.into.name.toUpperCase()} SWALLOWED ${e.body.name.toUpperCase()}`, sub: 'No surface, no crater: just a dark scar and some extra weight.', tone: 'bad' });
-          if (!told) emit('lost', { body: e.body, how: 'swallowed' });
+          if (!told) emit('lost', { body: e.body, name: e.body.name, how: 'swallowed' });
         } else if (e.type === 'roche') {
           audio.play('groan', { gain: 0.75, every: 4 });
           updateForecast();
           const miss = state.forecast.outcome === 'MISS', story = PRESETS.find(p => p.id === cfg.preset).group === 'story';
-          if (!story) emit('banner', { title: 'INSIDE THE ROCHE LIMIT', miss, sub: `A moon that stayed this close would be pulled to pieces by tides. ${miss ? 'These worlds are only passing, so there is no time for that.' : 'These worlds are falling in too fast for that. They will hit first.'}`, tone: 'warn' });
+          const pair = Math.max(...sim.bodies.map(p => Math.max(0, ...sim.bodies.map(q => Math.hypot(p.vx - q.vx, p.vy - q.vy)))));
+          if (!story && (miss || sim.minGap / (pair || 1) > 0.9)) emit('banner', { title: 'INSIDE THE ROCHE LIMIT', miss, sub: `A moon that stayed this close would be pulled to pieces by tides. ${miss ? 'These worlds are only passing, so there is no time for that.' : 'These worlds are falling in too fast for that. They will hit first.'}`, tone: 'warn' });
         } else if (e.type === 'detonate') {
           const b = e.body;
           fx.light(e.x, e.y, b.R * 2.2, 3, [1.4, 0.8, 1.2], 0.8);
@@ -782,11 +797,13 @@
     function checkLosses() {
       for (const b of sim.bodies) {
         if (state.lostSeen.has(b.id)) continue;
-        const eaten = !b.into && sim.holes.length > 0 && b.M < b.startM * 0.3;
+        const eaten = !b.into && !b.destroyed && sim.holes.length > 0 && (b.M < b.startM * 0.3 || b.intact < 0.22 && b.M < b.startM * 0.92);
         if (b.destroyed || eaten || (sim.time > 0 && b.intact < 0.22)) {
           state.lostSeen.add(b.id);
           audio.play('shatter', { gain: 0.9, pan: panOf(b.cx), every: 0.8 });
-          emit('lost', { body: b, how: eaten ? 'eaten' : b.into ? 'swallowed' : 'destroyed' });
+          const name = state.one.get(b.id) || b.name;
+          if (eaten && name !== b.name) { if (state.eatenOnce) continue; state.eatenOnce = true; }      // one merged world is eaten once
+          emit('lost', { body: b, name, how: eaten ? 'eaten' : b.into ? 'swallowed' : 'destroyed' });
         }
       }
     }
@@ -798,7 +815,6 @@
         return;
       }
       if (sim.impacted || state.struck || sim.time < 2) return;
-      state.nearest = Math.min(state.nearest, sim.minGap);
       const list = sim.bodies, G = sim.settings.gravity;
       if (list.length < 2 || sim.holes.length || !state.forecast || !state.forecast.past || !list.every(b => sim.whole(b))) return;
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -806,21 +822,64 @@
         if (dx * u + dy * v <= 0 || d < 2.5 * (a.R + b.R) || (u * u + v * v) / 2 < G * (a.M + b.M) / d) return;
       }
       state.clear = true;
-      const saved = cfg.preset === 'defense' && state.meddled, all = list.length === 2 ? 'Both' : 'All';
-      emit('banner', { title: saved ? 'YOU SAVED THEM' : 'THEY MISSED', clear: true, tone: 'info',
-        sub: `${saved ? `${all} worlds are whole and will never come back together.` : 'Nothing touched, but gravity bent every path, and they will not be back.'} ${forecastText().detail}` });
+      const pushed = state.meddled, saved = cfg.preset === 'defense' && pushed, all = ['', '', 'Both', 'All three'][list.length] || 'All';
+      emit('banner', { title: saved ? 'YOU SAVED THEM' : pushed ? 'PUSHED APART' : 'THEY MISSED', clear: true, tone: 'info',
+        sub: pushed ? `${all} worlds are whole, and moving too fast for gravity to bring them back together.` : `Nothing touched, but gravity bent every path, and they will not be back. ${forecastText().detail}` });
     }
 
+    /* They hit, and then flew off for good: say so and stop while they are still in the picture */
+    function checkParted() {
+      if (!sim.impacted || sim.holes.length || state.held || state.tale) return;
+      const list = sim.bodies.filter(stands), G = sim.settings.gravity;
+      if (list.length < 2) return;
+      let near = Infinity;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy), u = b.vx - a.vx, v = b.vy - a.vy;
+        if (dx * u + dy * v <= 0 || d < 2.5 * (a.R + b.R) || (u * u + v * v) / 2 < G * (a.M + b.M) / d) return;
+        near = Math.min(near, d);
+      }
+      const k = Math.max(1, sim.scale);
+      if (!state.parted && near > 9 * k) {
+        state.parted = true;
+        const safe = list.filter(b => !sim.met.has(b.id)).map(b => b.name);
+        emit('banner', { title: 'THEY FLEW APART', clear: true, tone: 'info', sub: `Too fast for gravity to pull them back together.${safe.length ? ` ${safe.join(' and ')} ${safe.length > 1 ? 'were' : 'was'} never touched.` : ''}` });
+      }
+      if (near > 24 * k) { state.held = true; setRunning(false); }
+    }
+
+    /* Mercury's own story is about iron: measure how much of what stayed together is iron */
+    function ironShare(x, y, r) {
+      const s = sim.s;
+      let iron = 0, all = 0;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && Math.hypot(s.px[i] - x, s.py[i] - y) < r) { all += s.mass[i]; if (s.mat[i] === 0) iron += s.mass[i]; }
+      return all ? Math.round(100 * iron / all) : 0;
+    }
+    function checkStripped() {
+      const b = sim.bodies[0];
+      if (cfg.preset !== 'mercury' || !b || b.def.key !== 'youngmercury' || state.iron === 'told') return;
+      if (sim.time < 0.5) { state.iron = ironShare(b.cx, b.cy, b.R * 1.1); return; }
+      if (!sim.impact || !state.iron) return;
+      if (!state.hitAt) state.hitAt = sim.time;
+      if (sim.time - state.hitAt < 8) return;
+      const was = state.iron, f = sim.fate(), at = f.big || b, now = ironShare(at.cx, at.cy, f.coreR || b.R);
+      state.iron = 'told';
+      emit('banner', now > was + 4 ? { title: 'MERCURY LOST ITS ROCK', clear: true, tone: 'info', sub: `It went from ${was}% iron to ${now}%, because the hit threw off mostly the rock outside. The real Mercury is about 70% iron.` }
+        : { title: 'MERCURY KEPT ITS ROCK', clear: true, tone: 'info', sub: `It was ${was}% iron, and what is left is ${now}% iron. It takes a harder hit to strip it.` });
+    }
+
+    const rodded = b => cfg.preset === 'uranus' && b.id === 0 && b.def.key === 'uranus' && b.intact > 0.5;      // drawn with a rod through its poles
     /* Uranus's own story ends with its axis: say where it ended up */
     function checkTipped() {
       const b = sim.bodies[0];
+      if (cfg.preset === 'uranus' && b && sim.time < 0.5) { const m = renderer.axes(b); state.pole = [m[1], m[4], m[7]]; }
       if (state.tipped || cfg.preset !== 'uranus' || !sim.impact || b.def.key !== 'uranus' || b.intact < 0.6) return;
       if (!state.hitAt) state.hitAt = sim.time;
       if (sim.time - state.hitAt < 9) return;
       state.tipped = true;
-      const lean = Math.round(Math.acos(Math.max(-1, Math.min(1, renderer.axes(b)[4]))) * 180 / Math.PI);
-      emit('banner', lean < 30 ? { title: 'URANUS BARELY TIPPED', clear: true, tone: 'info', sub: `Its axis leans ${lean}°. The real one leans 98°. Try hitting it farther off center.` }
-        : { title: 'URANUS IS KNOCKED OVER', clear: true, tone: 'info', sub: `It started almost upright. Now its axis leans ${lean}°. The real one leans 98°, so each pole gets about 42 years of sunlight, then 42 of night.` });
+      const m = renderer.axes(b), from = state.pole || [0, 1, 0];      // measured from where its pole began, not from the edge of the picture
+      const lean = Math.round(Math.acos(Math.max(-1, Math.min(1, m[1] * from[0] + m[4] * from[1] + m[7] * from[2]))) * 180 / Math.PI);
+      emit('banner', lean < 30 ? { title: 'URANUS BARELY TIPPED', clear: true, tone: 'info', sub: `Its axis swung by only ${lean}°. The real one leans 98°. Try hitting it farther off center.` }
+        : { title: 'URANUS IS KNOCKED OVER', clear: true, tone: 'info', sub: `Its axis has swung by ${lean}°${Math.abs(m[7]) > 0.8 ? ', so now you look straight at a pole, marked with a dot' : ''}. The real one leans 98°, so each pole gets 42 years of sun, then 42 of night.` });
     }
 
     /* ----- interventions ----- */
@@ -873,12 +932,23 @@
     function updateCamera(dtReal) {
       const was = { x: cam.x, y: cam.y, zoom: cam.zoom };
       moveCamera(dtReal);
-      // never so fast that a world seems to leap across the screen
-      const most = Math.min(renderer.width, renderer.height) / cam.zoom * 1.1 * dtReal, d = Math.hypot(cam.x - was.x, cam.y - was.y), z = Math.pow(1.9, dtReal);
+      // never so fast that a world seems to leap across the screen (with none in sight, hurry)
+      const most = Math.min(renderer.width, renderer.height) / cam.zoom * (state.seen < 0.05 ? 8 : 1.1) * dtReal, d = Math.hypot(cam.x - was.x, cam.y - was.y), z = Math.pow(1.9, dtReal);
       if (d > most) { cam.x = was.x + (cam.x - was.x) * most / d; cam.y = was.y + (cam.y - was.y) * most / d; }
       cam.zoom = Math.max(was.zoom / z, Math.min(was.zoom * z, cam.zoom));
     }
+    /* Dragged the picture away and nothing is left to see: after a moment, go back to the worlds */
+    function findAgain(dtReal) {
+      if (!state.running) { state.blind = 0; return; }
+      const s = sim.s, w = renderer.width / 2 / cam.zoom, h = renderer.height / 2 / cam.zoom;
+      let seen = 0;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && Math.abs(s.px[i] - cam.x) < w && Math.abs(s.py[i] - cam.y) < h) seen += s.mass[i];
+      state.seen = seen;
+      state.blind = seen < 0.05 ? (state.blind || 0) + dtReal : 0;
+      if (state.panned && state.blind > 0.6) { state.blind = 0; state.panned = false; cam.auto = true; cam.follow = 'com'; emit('camera'); }
+    }
     function moveCamera(dtReal) {
+      findAgain(dtReal);
       const k = 1 - Math.pow(0.001, dtReal);
       if (cam.auto && state.cine <= 0) {
         const target = fit(false);
@@ -898,7 +968,9 @@
       if (state.cine > 0 && opts.cinema && state.cineFocus && cam.follow !== 'free') {
         // push in towards the impact, then ease back out
         const p = 1 - state.cine / state.cineDur;
-        const amt = Math.sin(Math.min(1, p * 1.25) * Math.PI);
+        // but not when a giant already fills the picture, or half of it would slide out of view
+        const big = sim.bodies.reduce((m, b) => (stands(b) ? Math.max(m, b.R) : m), 0), fills = 2 * big * cam.tz / Math.min(renderer.width, renderer.height);
+        const amt = Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.75 - fills) / 0.35));
         goal = cam.tz * (1 + 0.5 * amt);
         cam.x += (state.cineFocus.x - cam.x) * k * 0.45 * amt;
         cam.y += (state.cineFocus.y - cam.y) * k * 0.45 * amt;
@@ -968,7 +1040,7 @@
       }
       handleEvents();
       fx.update(advanced, state.running ? dtReal : 0);
-      if (state.running) { checkLosses(); checkClear(); checkTipped(); groupUp(advanced); }
+      if (state.running) { checkLosses(); checkClear(); checkParted(); checkTipped(); checkStripped(); groupUp(advanced); }
 
       // beams
       fx.beams = null;
@@ -1027,8 +1099,16 @@
         if (b.id <= a.id) continue;
         const key = a.id * 64 + b.id, t = state.groups.get(key) || 0, d = Math.hypot(a.cx - b.cx, a.cy - b.cy) / (a.R + b.R);
         const gone = a.absorbed || b.absorbed || a.destroyed || b.destroyed;
-        state.groups.set(key, gone || d > 1.25 ? 0 : d < 0.95 ? Math.min(2, t + dt) : t);
+        const k = gone || d > 1.25 ? 0 : d < 0.95 ? Math.min(2, t + dt) : t;
+        state.groups.set(key, k);
+        if (k >= 2) for (const q of [a, b]) state.one.set(q.id, groupName(groupOf(q)));
+        else if (d > 1.25 && !gone) { state.one.delete(a.id); state.one.delete(b.id); }
       }
+    }
+    // a merged world has one name, and keeps it while it is being torn up again
+    function groupName(g) {
+      const M = g.reduce((m, q) => m + q.M, 0), lead = g.reduce((m, q) => (q.M > m.M ? q : m));
+      return lead.M > 0.7 * M ? lead.name : 'merged world';
     }
     // the worlds stuck to b, itself included
     function groupOf(b) {
@@ -1087,7 +1167,7 @@
           for (const q of group) { M += q.M; x += q.M * q.cx; y += q.M * q.cy; }
           x = toScreen(x / M, 0).x; y = toScreen(0, y / M).y;
           for (const q of group) top = Math.min(top, toScreen(0, q.cy - q.R).y);
-          if (x > -20 && x < W + 20 && y > -20 && y < H + 20) text(ctx, b.M > 0.7 * M ? b.name : 'merged world', x, Math.max(y - H * 0.42, top) - 13, skin.name(b), skin.nameSize);
+          if (x > -20 && x < W + 20 && y > -20 && y < H + 20) text(ctx, groupName(group), x, Math.max(y - H * 0.42, top) - 13, skin.name(b), skin.nameSize);
           continue;
         }
         if (b.intact < 0.55) continue;            // no labels on wreckage
@@ -1127,8 +1207,21 @@
           ctx.globalAlpha = 1;
         }
         if (opts.labels) {
-          const y = p.y - Math.max(isTiny(b) ? 12 : 0, Math.min(rPx, H * 0.42)) - 13;
-          text(ctx, b.name, p.x, y, skin.name(b), skin.nameSize);
+          const y = p.y - Math.max(isTiny(b) ? 12 : 0, Math.min(rodded(b) ? rPx * 1.5 : rPx, H * 0.42)) - 13, name = state.one.get(b.id) || b.name, half = name.length * (skin.nameSize || 11) * 0.3 + 6;
+          text(ctx, name, ink ? Math.max(half, Math.min(W - half, p.x)) : p.x, y, skin.name(b), skin.nameSize);
+        }
+      }
+
+      // Uranus's story is about its axis, so show it: a rod through the poles, and a dot where a pole faces you
+      if (live[0] && rodded(live[0])) {
+        const b = live[0], m = renderer.axes(b), p = toScreen(b.cx, b.cy), r = b.R * cam.zoom;
+        const thick = options.touch ? 4 : 3;
+        // dark under light, so it shows on the night sky and on white-hot ice alike
+        for (const [color, extra] of [[skin.edge || '#10131c', 4], [skin.value, 0]]) for (const way of [1, -1]) {
+          const x = m[1] * way, y = -m[4] * way, z = m[7] * way, l = Math.hypot(x, y), from = z > 0 ? 1 : Math.min(1.5, 1 / (l || 1));
+          ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = thick + extra;
+          if (1.5 * l > from * l + 0.02) { ctx.beginPath(); ctx.moveTo(p.x + x * r * from, p.y + y * r * from); ctx.lineTo(p.x + x * r * 1.5, p.y + y * r * 1.5); ctx.stroke(); }
+          if (z > 0) { ctx.beginPath(); ctx.arc(p.x + x * r, p.y + y * r, thick + 2 + extra / 2, 0, Math.PI * 2); ctx.fill(); }
         }
       }
 
@@ -1145,7 +1238,7 @@
         ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 7, y + dy * 7); ctx.lineTo(x + dx * 21, y + dy * 21); }
         ctx.stroke();
-        if (hit) text(ctx, `target: ${hit.body.name}`, x, y + 34, skin.aimText, skin.valueSize);
+        if (hit) text(ctx, hit.piece ? 'target: debris' : `target: ${hit.body.name}`, x, y + 34, skin.aimText, skin.valueSize);
       }
 
       if (drag.mode === 'sling') {
@@ -1183,7 +1276,7 @@
       if (!showArrows()) return null;
       const reach = options.touch ? 30 : 17;
       for (const b of sim.bodies) {
-        if (b.destroyed || b.absorbed || b.intact < 0.3) continue;
+        if (b.destroyed || b.absorbed || b.intact < 0.55 || b.sinkingInto || groupOf(b).length > 1 || (options.touch && sim.impacted)) continue;      // only arrows that are drawn can be grabbed
         if (state.running && Math.hypot(b.vx, b.vy) <= 0.15) continue;
         const t = arrowTip(b);
         if (Math.hypot(t.x - x, t.y - y) < reach) return b;
@@ -1239,7 +1332,7 @@
         if (drag.moved < 5) return;
         cam.x = drag.camX - (p.x - drag.sx) / cam.zoom;
         cam.y = drag.camY - (p.y - drag.sy) / cam.zoom;
-        cam.auto = false; cam.follow = 'free'; state.cine = 0;
+        cam.auto = false; cam.follow = 'free'; state.cine = 0; state.panned = true;
         emit('camera');
       } else if (drag.mode === 'aim') dragAim(p.x, p.y);
       else if (drag.mode === 'fire') drag.hover = p;
@@ -1258,8 +1351,10 @@
           emit('fired');
         } else if (drag.mode === 'sling') {
           const v = slingVelocity();
-          const b = sim.spawn(state.spawnType, drag.wx, drag.wy, v.x, v.y);
-          if (b) {
+          const room = !sim.bodies.some(q => sim.whole(q) && Math.hypot(q.cx - drag.wx, q.cy - drag.wy) < q.R + BODIES[state.spawnType].R);
+          const b = room && sim.spawn(state.spawnType, drag.wx, drag.wy, v.x, v.y);
+          if (!room) emit('banner', { title: 'NO ROOM THERE', sub: 'Start in empty space, clear of the other worlds.', tone: 'warn' });
+          else if (b) {
             seedRingsFor(b);
             audio.play('sling');
             emit('loaded');
@@ -1296,12 +1391,12 @@
     const app = {
       sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
-      defaults, settings, restore, stands, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
+      defaults, settings, restore, setSpeed, byHand, groupOf, stands, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },
       reset() { build(false); },
       step() { setRunning(false); sim.step(0.012); updateRings(0.012); handleEvents(); emit('ui'); },
-      fitView() { cam.auto = true; cam.follow = 'com'; state.cine = 0; emit('camera'); },
-      follow(i) { cam.follow = i; cam.auto = false; emit('camera'); },
+      fitView() { state.panned = false; cam.auto = true; cam.follow = 'com'; state.cine = 0; emit('camera'); },
+      follow(i) { state.panned = false; cam.follow = i; cam.auto = false; emit('camera'); },
       selectWeapon(type) {
         state.weapon.type = type;
         if (type) state.slingMode = false;

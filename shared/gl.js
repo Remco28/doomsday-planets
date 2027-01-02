@@ -475,7 +475,14 @@
           const want = Math.max(alone ? 0.85 : 0.72, Math.min(1.35, smoothOutline(prof, st.rest, k)));
           st.prof[k] += (want - st.prof[k]) * (sim.time === 0 ? 1 : 0.25);
         }
-        g.prof = st.prof; g.temp = temp; g.mean = mean;
+        // The particles hold still while the clouds race round, so a hot spot would seem nailed to the picture.
+        // Once nothing new is landing, the clouds close over it and only the dark mark rides on.
+        const top = Math.max(...temp);
+        if (fresh) { st.top = top; st.calm = 0; }
+        st.calm = top > st.top * 1.01 ? 0 : st.calm + dt; st.top = top;
+        const show = Math.max(0, Math.min(1, 1 - (st.calm - 0.8) / 2.2)), base = Math.min(...temp);
+        for (let k = 0; k < SECT; k++) temp[k] = base + (temp[k] - base) * show;
+        g.prof = st.prof; g.temp = temp; g.mean = base + (mean - base) * show;
         if (st.whole >= 1) for (const b of g.members) for (let i = b.start; i < b.end; i++) {
           const dx = s.px[i] - g.cx, dy = s.py[i] - g.cy;
           const k = sector(dx, dy);

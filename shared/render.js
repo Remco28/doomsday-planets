@@ -801,6 +801,11 @@
           const shallow = s.u[i] * s.u[i] + s.v[i] * s.v[i] > 0.72;
           const c = shallow && mat !== 4 ? surfaceColor[type] : (mat === 4 ? surfaceColor[type] : matColor[mat]);
           const gas = mat === 4 || mat === 5 || (s.boiled[i] && mat === 3);
+          if (gas) {      // gas torn off a giant is a wisp drawn out along its path, never a lump
+            const v = Math.hypot(s.vx[i], s.vy[i]) || 1, long = s.rad[i] * (1.6 + Math.min(2.4, v * 0.5)), T = s.temp[i], ice = T > 9000 ? [1, 0.86, 0.45] : T > 4500 ? [1, 0.55, 0.18] : mat === 3 ? matColor[3] : c;
+            sprite(s.px[i], s.py[i], s.vx[i] / v * long, s.vy[i] / v * long, s.rad[i] * 1.5, 2, ice[0], ice[1], ice[2], 0.5);
+            continue;
+          }
           const k = n * 9;
           grainData[k] = s.px[i]; grainData[k + 1] = s.py[i];
           grainData[k + 2] = s.rad[i] * (gas ? 2.1 : (used[i] ? 1.15 : (s.temp[i] > 1600 ? 1.55 : 0.8 + 0.5 * ((i * 0.7548777) % 1))));
@@ -822,6 +827,14 @@
         gl.bufferData(gl.ARRAY_BUFFER, grainData.subarray(0, n * 9), gl.STREAM_DRAW);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
       }
+      flushSprites(view, false);
+
+      // a world melted through but still whole is a round drop, not the hexagon its particles sit in
+      for (const b of sim.bodies) if (b.def.kind === 'rocky' && !b.destroyed && !b.absorbed && b.intact > 0.95 && b.avgTemp > 4000) {
+        const hot = b.avgTemp > 9000 ? [1, 0.93, 0.54] : b.avgTemp > 6000 ? [1, 0.76, 0.23] : [1, 0.5, 0.15];
+        sprite(b.cx, b.cy, 0, 0, b.R, 6, hot[0], hot[1], hot[2], 1);
+      }
+      flushSprites(view, false);
 
       // surfaces (biggest first, so small worlds sit on top)
       drawPlanetProgram(view);

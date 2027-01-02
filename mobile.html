@@ -82,6 +82,7 @@
   .opt { background: #131c52; border: 2px solid #2156c8; padding: 9px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 44px; text-align: center; }
   .opt:active { background: #24378c; }
   .opt.on { background: #ff8126; border-color: #ffee8a; }
+  .opt.gone { opacity: 0.35; }
   .opt.go { background: #1d6b34; border-color: #a5d84a; }
   .opt.bad { background: #a81f1a; border-color: #ff8126; }
   .stack .opt { align-items: flex-start; padding: 10px; }
@@ -437,14 +438,14 @@
     else if (title.startsWith('NEW WORLD')) alertBox('NEW SIGHTING', `LOCATION: ????\n${title.replace('NEW WORLD: ', '')}`, false);
     else if (title.startsWith('IMPACT') || title.includes('PLUNGES')) { mood('alarm'); alertBox('INCURSION!', `LOCATION: ${where || place()}\n${goal() ? 'TOO LATE! RESET AND PUSH SOONER.' : title.replace('IMPACT: ', '')}`, true, 3400, false, 'broken', true); }
     else if (title.includes('SWALLOWED')) return;       // the "signal lost" alert covers this
-    else if (title.startsWith('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', miss ? 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE ARE ONLY PASSING.' : 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE WILL HIT FIRST.', false); }
+    else if (title.includes('ROCHE')) { mood('watch'); alertBox('TIDES WARNING', miss ? 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE ARE ONLY PASSING.' : 'INSIDE THE ROCHE LIMIT. A MOON HERE WOULD BE TORN APART. THESE WILL HIT FIRST.', false); }
     else if (tone !== 'info') alertBox(title, sub, tone === 'bad');
   });
 
   // a world is gone: static, and pull right back out to space
-  app.on('lost', ({ body, how }) => {
+  app.on('lost', ({ name, how }) => {
     const verb = how === 'swallowed' ? 'SWALLOWED' : how === 'eaten' ? 'EATEN' : 'DESTROYED';
-    alertBox('SIGNAL LOST', `LOCATION: ????\n${body.name} ${verb}`, true, 3600, true, 'broken', true);
+    alertBox('SIGNAL LOST', `LOCATION: ????\n${name} ${verb}`, true, 3600, true, 'broken', true);
     // light static while other worlds are still there to watch, heavy when the last one goes
     if (!reduceMotion) state.glitch = sim.bodies.some(b => app.stands(b)) ? 0.5 : 1;
     app.audio.play('phone-static', { fixed: true, gain: 0.7 });
@@ -556,7 +557,8 @@
       const targets = sim.bodies.slice(0, 3);
       if (bombTarget >= targets.length) bombTarget = 0;
       body.appendChild(note('ANTIMATTER CORE BOMB'));
-      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }, '', 1, 3))));
+      body.appendChild(row(...targets.map((b, i) => opt(`${'ABC'[i]} ${b.def.name}`, i === bombTarget, () => { bombTarget = i; renderSheet(); }, sim.time > 0 && !sim.whole(b) ? 'gone' : '', 1, 3))));
+      all('#sheetBody .gone').forEach(b => { b.disabled = true; });
       body.appendChild(opt('DETONATE CORE', false, () => { closeSheet(); app.bomb(bombTarget); }, 'bad'));
     }],
 
@@ -564,7 +566,8 @@
       body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, v => { sim.settings.gravity = v; app.updateForecast(); }, null, 'gravity', 1));
       body.appendChild(note('SET IT TO 0 MID-CRASH AND WATCH EVERYTHING FLY OFF.'));
       const rebuild = () => { cfg.aims = [null, null, null]; app.build(false); };
-      body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => `${v.toFixed(1)} KM/S`, v => { cfg.approach = v; }, rebuild, 'approach', app.defaults().approach));
+      const hand = app.byHand() && cfg.approach;
+      body.appendChild(slider('LAUNCH SPEED', cfg.approach, 0, 32, 0.5, v => (v === hand ? 'BY HAND' : `${v.toFixed(1)} KM/S`), v => app.setSpeed(v), () => { app.build(false); renderSheet(); }, 'approach', app.defaults().approach));
       body.appendChild(slider('AIM WIDE BY', cfg.angle, 0, 75, 5, v => `${v}°`, v => { cfg.angle = v; }, rebuild, 'angle', app.defaults().angle));
       body.appendChild(opt('ALL SLIDERS TO NORMAL', false, () => app.restore()));
       body.appendChild(note('PLAYBACK SPEED'));
@@ -671,6 +674,8 @@
   app.on('fired', () => app.selectWeapon(null));
   app.on('opts', syncOpts);
   app.on('running', syncPlay);
+  // RESET keeps your slider settings, so say when gravity is not the usual kind
+  app.on('running', run => { const g = sim.settings.gravity; if (run && sim.time === 0 && g !== 1) setTimeout(() => alertBox(g ? `GRAVITY IS ${g.toFixed(1)}×` : 'GRAVITY IS OFF', 'TO PUT IT BACK, OPEN LAB.', false, 3400, true)); });
   app.on('tap', b => { if (b.slot >= 0) slot = b.slot; openSheet('worlds'); });
 
   app.on('freeze', info => {
@@ -694,9 +699,10 @@
   });
 
   const syncBars = () => all('#bars i').forEach((n, i) => {
-    const b = sim.bodies[i];
-    n.style.display = b ? '' : 'none';
-    n.classList.toggle('on', !!b && !b.destroyed && !b.absorbed && !state.lostSeen.has(b.id));
+    // one bar for every separate world that is left; worlds that have merged count as one
+    const left = sim.bodies.filter(b => !b.destroyed && !b.absorbed && !state.lostSeen.has(b.id) && app.groupOf(b).every(q => q.id >= b.id)).length;
+    n.style.display = i < sim.bodies.length ? '' : 'none';
+    n.classList.toggle('on', i < left);
   });
   app.on('loaded', () => { syncPlay(); mood(''); if (sim.time === 0) { $('alert').classList.remove('show'); alertHold = 0; } if (sheet === 'freeze') closeSheet(); });
 

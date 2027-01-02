@@ -29,7 +29,8 @@ Planets add at most three flat inks of their own.
   - A big hit sears the whole surface. Oceans and clouds give way to brown crust, spreading from the wound.
   - Burned surfaces stay burned. A world that cools goes dark; seas, forests and clouds do not come back.
   - Bands and storms always run around a giant's spin axis, and rings lie around its equator, passing behind and in front. A hit may tip the axis; the picture never rolls like a wheel.
-  - Gas torn off a giant is a wisp, never a ball.
+  - Gas torn off a giant is a wisp, never a ball or a boulder, on both pages. Giants get a fireball and a bruise, never a crater.
+  - A hot mark on a giant fades before the clouds can be seen turning underneath it.
   - Broken chunks are lumps with chipped edges and worn corners. The surface mesh must never show as straight-sided slabs or triangles.
   - Rubble that has come to rest is ground: one crust with a shaded side, glowing cracks and a few stones on top. It must never look like a bag of gravel.
   - Loose rock is gray or brown. White billows are for ice worlds only.
@@ -45,9 +46,11 @@ Planets add at most three flat inks of their own.
 - One drawer opens at a time. Physics panels appear at a freeze or on request.
 - Words must match what happens. Captions, forecast and results come from the same outcome, and nothing is called "in orbit" if it is falling back or still touching the planet.
 - One lump has one name. Worlds that have merged are labeled "merged world", or keep the name of the one that swallowed the rest.
-- Every scene ends with a sentence saying what happened, including a miss, a rescue and a world knocked over.
+- Every scene ends with a sentence saying what happened, including a miss, a rescue, worlds that flew apart and a world knocked over. The worlds it talks about are in the picture.
 - Nothing may hide a frozen crash. A world too small to see gets a ring around it.
-- "Speed between them" and the impact speed measure the same thing, so the number never jumps at the hit.
+- "Speed between them" and the impact speed measure the same thing, so the number never jumps at the hit. With three worlds it follows the pair that will hit first.
+- Old words never outlive their scene: rewinding or loading clears the caption.
+- If the picture has been dragged away from every world, it finds them again while the action runs.
 - A jump in time, or anything staged instead of calculated, says so in its caption.
 - Every slider can be undone. A small back arrow appears beside one that has been moved (a RESET button on the phone), and one button puts them all back.
 - Square corners, black rules. No floating cards, glass, gradients, shadows, pills or emoji.
@@ -64,7 +67,7 @@ A different style on purpose: a molded blue gadget with a pixel screen, orange a
 - **Plastic:** flat color with hard light and dark edges. No soft shadows or glossy gradients.
 - **Screen:** one game pixel is 2 CSS pixels. Every pixel snaps to the palette in `shared/render.js`, lit in flat steps, with a light dither. No glow.
 - **Text:** the hand-made pixel font, snapped to whole screen pixels. Capitals are never shorter than 9px. Buttons are at least 40px.
-- **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is a surviving world.
+- **Character:** it starts switched off and wakes on the first press. The lamp turns amber for warnings and red after an impact, and each signal bar is one world still separate.
 - **Physics:** the same honest rules as the desktop. Color follows temperature, big hits sear the surface, escaping air is thin, and there are no shock rings in space.
 - **Loss of a world:** brief static, light if other worlds remain, with no shaking. The view never jumps: a surviving world must not seem to move. Reduced-motion settings skip the flash.
 

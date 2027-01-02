@@ -53,6 +53,7 @@ h3 { font-size: 16px; font-weight: 800; margin: 20px 0 7px; }
 #story span:empty { display: none; }
 sup, sub { font-size: .68em; line-height: 0; }
 #speed { right: -3px; bottom: -3px; padding: 7px 16px 9px; text-align: right; }
+#speed[hidden] { display: none; }
 #speed small { display: block; font-size: 13px; font-weight: 600; }
 #speed b { font: italic 800 31px/1 "Shantell Sans", sans-serif; color: var(--measure); font-variant-numeric: tabular-nums; }
 #ground { left: -3px; bottom: -3px; width: 356px; visibility: hidden; padding: 0; }
@@ -271,7 +272,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <div class="eq"><b>Shock heating</b><code>ΔT ≈ v² / 8c</code>For two equal worlds meeting at speed v, where c is the heat it takes to warm one kilogram by one degree. Melting and boiling soak up part of it. Ice turns to vapor at a few km/s. Rock needs roughly 7 to 11.</div>
       <div class="eq"><b>Newton’s second law</b><code>a = F / M</code>A cannon that shoves an Earth around barely tickles Jupiter, with 318 times the mass.</div>
       <h3>Try this</h3>
-      <p>Set the approach speed to zero and let gravity do all the work.</p>
+      <p>Set the launch speed to zero and let gravity do all the work.</p>
       <p>Stop the action at impact and compare the energy with the binding energy.</p>
       <p>Fire a dinosaur-killer at Earth (10⁻⁹ of its binding energy). Then try 1×, and see how much of the planet survives.</p>
       <p>Drop the Moon into Jupiter and look for the scar.</p>
@@ -281,7 +282,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       <div class="keys">
         <span><kbd>Space</kbd> launch, pause</span><span><kbd>R</kbd> rewind</span><span><kbd>A</kbd> aim by hand</span><span><kbd>F</kbd> stop at impact</span>
         <span><kbd>1</kbd> to <kbd>0</kbd> scenes</span><span><kbd>.</kbd> one small step</span><span><kbd>P</kbd> cannons</span><span><kbd>D</kbd> sabotage</span><span><kbd>B</kbd> core bomb</span><span><kbd>C</kbd> see everything</span>
-        <span><kbd>H</kbd> close or open this</span><span><kbd>M</kbd> sound</span><span><kbd>Esc</kbd> put weapons away</span>
+        <span><kbd>H</kbd> close or open the drawer</span><span><kbd>M</kbd> sound</span><span><kbd>Esc</kbd> put weapons away</span>
       </div>
       <p class="quiet" style="margin-top:14px">In the picture: drag an arrow’s tip to aim it, drag space to look around, scroll to zoom.</p>
       </div>
@@ -504,10 +505,10 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     ['sApproach', 'approach', 'vApproach', v => `${v.toFixed(1)} km/s`], ['sAngle', 'angle', 'vAngle', v => `${v}°`],
     ['sStagger', 'stagger', 'vStagger', v => v ? `${(v * Math.max(1, sim.scale * 0.8)).toFixed(1)} Earth radii` : 'nothing'], ['sDist', 'dist', 'vDist', () => `${state.gap.toFixed(1)} Earth radii`]
   ];
-  const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = key === 'approach' && cfg.aims.some(Boolean) ? 'by hand' : f(cfg[key]); });
+  const syncSliders = () => SET.forEach(([id, key, out, f]) => { setSlider($(id), cfg[key]); $(out).textContent = key === 'approach' && app.byHand() ? 'by hand' : f(cfg[key]); });
   SET.forEach(([id, key, out, f]) => {
-    $(id).oninput = e => { cfg[key] = +e.target.value; app.updateForecast(); $(out).textContent = f(cfg[key]); };
-    $(id).onchange = () => { cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
+    $(id).oninput = e => { if (key === 'approach') app.setSpeed(+e.target.value); else cfg[key] = +e.target.value; app.updateForecast(); $(out).textContent = f(cfg[key]); };
+    $(id).onchange = () => { if (key !== 'approach') cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
   });
   $('sGravity').oninput = e => { sim.settings.gravity = +e.target.value; $('vGravity').textContent = `${(+e.target.value).toFixed(2)}×`; app.updateForecast(); };
   $('sElastic').oninput = e => { sim.settings.elasticity = +e.target.value; $('vElastic').textContent = (+e.target.value).toFixed(2); };
@@ -530,7 +531,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       b.classList.toggle('on', moved); b.title = say; b.setAttribute('aria-label', say);
     };
   });
-  const syncUndo = () => { UNDO.forEach(f => f()); if (cfg.aims.some(Boolean)) $('vApproach').textContent = 'by hand'; };
+  const syncUndo = () => { UNDO.forEach(f => f()); if (app.byHand()) $('vApproach').textContent = 'by hand'; };
   document.addEventListener('input', syncUndo);
   document.addEventListener('click', syncUndo);
   app.on('loaded', () => setTimeout(syncUndo));
@@ -578,6 +579,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       const p = document.createElement('button');
       p.setAttribute('aria-pressed', i === bombTarget);
       p.textContent = `${'ABC'[i]}: ${b.def.name}`;
+      p.disabled = sim.time > 0 && !sim.whole(b);
       p.onclick = () => { bombTarget = i; renderBomb(); };
       $('bombs').appendChild(p);
     });
@@ -655,8 +657,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     clearTimeout(storyTimer);
     storyTimer = setTimeout(() => $('story').classList.remove('show'), seconds * 1000);
   }
-  app.on('lost', ({ body, how }) => { if (how === 'eaten') caption(`${body.name} is eaten`, 'The black hole’s tides pulled it apart, and most of the pieces have gone in.', 6); });
+  app.on('lost', ({ name, how }) => { if (how === 'eaten') caption(`The black hole eats ${name === 'merged world' ? 'the merged world' : name}`, 'Its tides pulled the world apart, and it is swallowing the pieces.', 6); });
+  // a fresh start: nothing has happened yet, so no caption about the last crash
+  app.on('loaded', () => { if (sim.time === 0) { $('story').classList.remove('show'); mostMomentum = 0; $('p-physics').scrollTop = 0; } });
   app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });
+  let mostMomentum = 0;
   let stoppedBy = null;                    // a weapon hit has its own numbers
   app.on('freeze', info => { stoppedBy = info.title === 'WEAPON IMPACT' ? info : null; $('story').classList.remove('show'); $('stopped').classList.add('on'); openPane('physics'); $('p-physics').scrollTop = 0; });
   $('bResume').onclick = () => app.resumeSlow();
@@ -717,9 +722,11 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   app.on('ui', () => {
     if (onCover) return;
     // the full speed of one world seen from another, the same thing the impact speed measures
-    const met = pairs(), soon = met.filter(p => p.closing > 0), fast = l => Math.max(0, ...l.map(p => p.speed)) * U.V0_KMS;
+    const both = pairs(), f = state.forecast, same = (p, q) => q && (q.id === undefined ? p.slot === q.slot : p.id === q.id), due = f && f.a && both.find(p => same(p.a, f.a) && same(p.b, f.b) || same(p.a, f.b) && same(p.b, f.a));
+    const met = due ? [due] : both, soon = met.filter(p => p.closing > 0), fast = l => Math.max(0, ...l.map(p => p.speed)) * U.V0_KMS;
     const parting = !sim.impact && !soon.length && sim.time > 0 && met.length > 0;
-    const kms = sim.impact ? sim.impact.vKms : fast(parting ? met : soon);
+    const kms = sim.impact ? sim.impact.vKms : fast(parting || due ? met : soon);
+    $('speed').hidden = !sim.impact && !both.length;
     $('speedWhat').textContent = sim.impact ? 'They hit at' : parting ? 'Flying apart at' : 'Speed between them';
     $('speedNow').textContent = `${kms.toFixed(1)} km/s`;
     if (sim.time !== lastSimTime) {
@@ -735,7 +742,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const live = sim.bodies.filter(b => !b.destroyed && !b.absorbed), out = [];
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j], dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1;
-      out.push({ speed: Math.hypot(b.vx - a.vx, b.vy - a.vy), closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
+      out.push({ a, b, speed: Math.hypot(b.vx - a.vx, b.vy - a.vy), closing: -((b.vx - a.vx) * dx + (b.vy - a.vy) * dy) / d });
     }
     return out;
   }
@@ -763,7 +770,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
       const b = sim.bodies[i];
       if (!b) return;
       const air = b.def.atmosphere && b.def.atmosphere.strippable && b.atm < 0.99 ? `, ${Math.round(b.atm * 100)}% of its air` : '';
-      row.lastElementChild.textContent = b.sinkingInto ? 'sunk in' : b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : `${Math.round(b.intact * 100)}% whole${air}`;
+      row.lastElementChild.textContent = b.sinkingInto ? 'sunk in' : b.absorbed ? 'swallowed' : b.destroyed ? 'destroyed' : app.groupOf(b).length > 1 ? 'merged' : `${Math.round(b.intact * 100)}% in one piece${air}`;
       row.setAttribute('aria-pressed', app.cam.follow === b.id);
     });
   }
@@ -777,7 +784,6 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     c.closePath(); c.fill();
   }
   // worlds' momenta laid tip to tail, so the gap from start to end is the total
-  let mostMomentum = 0;
   function drawMomentum(r) {
     const c = $('momentum').getContext('2d'), W = 736, H = 400;
     c.clearRect(0, 0, W, H);
@@ -786,7 +792,6 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), flat = Math.max(w, h, 1) * 0.12 > h;
     // once the worlds have given up nearly all their momentum, what is left is drawn small, not blown up to full size
-    if (sim.time === 0) mostMomentum = 0;
     mostMomentum = Math.max(mostMomentum, r.sumOfSizes);
     const k = Math.min((W - 190) / (w || 1), (H - 150) / (h || 1), 520 / Math.max(w, h, 1), 1000 / (mostMomentum || 1));
     const lift = flat ? 62 : 0;            // head-on: fan the arrows out so they do not overlap
@@ -868,7 +873,8 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     const gone = sim.impacted || !me || me.destroyed || me.absorbed || me.intact < 0.5;
     const looming = state.running && !gone && widest > 24;
     if (looming) groundUntil = state.time + 2.6;
-    const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && !pane;
+    if (!state.running && box.classList.contains('show')) groundUntil = state.time + 1;      // paused: leave it up to be read
+    const show = opts.ground && !onCover && sim.time > 0 && state.time < groundUntil && (!pane || picture.clientWidth > 780);
     box.classList.toggle('show', show);
     if (!show) return;
     const c = $('sky').getContext('2d'), W = 700, H = 360, def = me.def, red = widest > 62;

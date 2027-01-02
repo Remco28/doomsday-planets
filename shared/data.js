@@ -226,7 +226,7 @@
     { id: 'classic2',  group: 'move', key: '3', name: 'Classic 2-World Incursion', tag: '2 Worlds', tagClass: 'double',
       desc: 'A vs B head-on. The cleanest test of tides and impact physics.', mode: 'double', approach: 3.5, angle: 0, stagger: 0, dist: 7.5 },
     { id: 'grazing',   group: 'move', key: '4', name: 'Glancing Blows', tag: 'Scrape', tagClass: 'chaos',
-      desc: 'Off-center hits. They scrape past each other, melt along one side and fly on.', mode: 'triple', approach: 8.0, angle: 20, stagger: 2.0, dist: 7.5 },
+      desc: 'The first two to meet scrape past each other, melt along one side and fly on. The third may slip by untouched.', mode: 'triple', approach: 8.0, angle: 20, stagger: 2.0, dist: 7.5 },
     { id: 'slingshot', group: 'move', key: '5', name: '3-Body Tidal Slingshot', tag: 'Chaos', tagClass: 'chaos',
       desc: 'Three Earths, and nothing touches. Gravity alone swings them onto new paths.', mode: 'triple', approach: 5.0, angle: 24, stagger: 0, dist: 7.6 },
     { id: 'binary',    group: 'move', key: '6', name: 'Binary Pair + Rogue Third', tag: '2+1 Orbit', tagClass: 'chaos',
@@ -274,7 +274,7 @@
     if (v >= 1e12) return `${(v / 1e12).toFixed(1)} trillion`;
     if (v >= 1e9) return `${(v / 1e9).toFixed(1)} billion`;
     if (v >= 1e6) return `${(v / 1e6).toFixed(1)} million`;
-    if (v >= 1e4) return `${Math.round(v / 1e3)}k`;
+    if (v >= 1e4) return `${Math.round(v / 1e3)},000`;
     return String(Math.round(v));
   }
 

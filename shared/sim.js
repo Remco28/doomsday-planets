@@ -373,6 +373,7 @@
   /* "What will happen?" before anything touches: lets the worlds fall as points, from where they are
    * now, until the first two meet. Bodies need name, M, R, bindingJ, def, cx, cy, vx, vy.
    * If those two become one, it carries on with that one and says what a third world does (`then`). */
+  const TOUCH = 1.25;      // tides stretch worlds, so they can touch from a little further away than their own sizes
   function forecast(bodies, G = 1, holes = [], deeper = true) {
     const q = bodies.map(b => ({ b, s: spreadOf(b), M: b.M, R: b.R, x: b.cx, y: b.cy, vx: b.vx, vy: b.vy, ax: 0, ay: 0 }))
       .concat(holes.map(h => ({ b: null, s: [0, 0], M: h.M, R: 0, x: h.x, y: h.y, vx: h.vx, vy: h.vy, ax: 0, ay: 0 })));
@@ -400,13 +401,14 @@
       for (const p of q) { p.vx += p.ax * h / 2; p.vy += p.ay * h / 2; }
       t += h;
     }
-    if (!hit) return { outcome: 'MISS', gap: closest.gap, a: closest.a, b: closest.b, holes: holes.length };
+    const loose = !(G > 0) && bodies.some(b => b.def.kind !== 'rocky');
+    if (!hit) return { outcome: 'MISS', gap: closest.gap, a: closest.a, b: closest.b, holes: holes.length, loose, brush: closest.gap < (TOUCH - 1) * (closest.a.R + closest.b.R) };
     const { a, b } = hit, v = Math.hypot(hit.dvx, hit.dvy), vesc = Math.sqrt(2 * G * (a.M + b.M) / (a.R + b.R));
     const impact = Math.min(1, Math.abs(hit.dx * hit.dvy - hit.dy * hit.dvx) / (hit.d * v || 1));
     const small = a.M < b.M ? a : b, big = small === a ? b : a;
     const energyJ = 0.5 * a.M * b.M / (a.M + b.M) * U.M_EARTH_KG * (v * U.V0_KMS * 1000) ** 2;
     const f = {
-      a, b, small, big, at: hit.t, vImp: v * U.V0_KMS, vesc: vesc * U.V0_KMS, impact, energyJ, holes: holes.length,
+      a, b, small, big, at: hit.t, vImp: v * U.V0_KMS, vesc: vesc * U.V0_KMS, impact, energyJ, holes: holes.length, loose,
       ratio: energyJ / (small.bindingJ * G), outcome: outcomeOf(a, b, vesc > 0 ? v / vesc : Infinity, impact)
     };
     const other = q.find(p => p.b && p !== hit.p && p !== hit.q);
@@ -1120,7 +1122,6 @@
 
     // A stray chip landing on a world is not a collision of worlds: both have to be mostly in one
     // piece, and close enough for their main bodies to touch (tides can stretch them a little)
-    const TOUCH = 1.25;
     const whole = w => !!w && w.up && w.whole > Lab.worlds.WHOLE;
     const pairOf = key => [sim.bodies[Math.floor(key / 64)], sim.bodies[key % 64]];
     // They meet when their edges do, which is the moment the forecast is about. Worlds stretched by tides

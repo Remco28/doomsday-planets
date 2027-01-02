@@ -162,7 +162,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     <canvas class="layer" id="gl"></canvas>
     <canvas class="layer" id="overlay"></canvas>
     <h1 class="corner" id="title">Incursion</h1>
-    <div id="story" role="status"><b>Three Earths. One point in space.</b><span>You set the speed and the angle. Gravity does the rest.</span></div>
+    <div id="story" role="status"><b>Too many Earths. One point in space.</b><span>You set the speed and the angle. Gravity does the rest.</span></div>
     <div class="corner" id="ground">
       <p id="gTitle"></p>
       <canvas id="sky" width="700" height="360"></canvas>
@@ -511,7 +511,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
     $(id).oninput = e => { if (key === 'approach') app.setSpeed(+e.target.value); else cfg[key] = +e.target.value; app.updateForecast(); $(out).textContent = f(cfg[key]); };
     $(id).onchange = () => { if (key !== 'approach') cfg.aims = [null, null, null]; if (onCover) return; app.build(false); };
   });
-  $('sGravity').oninput = e => { sim.settings.gravity = +e.target.value; $('vGravity').textContent = `${(+e.target.value).toFixed(2)}×`; app.updateForecast(); };
+  $('sGravity').oninput = e => { app.setGravity(+e.target.value); $('vGravity').textContent = `${(+e.target.value).toFixed(2)}×`; };
   $('sElastic').oninput = e => { sim.settings.elasticity = +e.target.value; $('vElastic').textContent = (+e.target.value).toFixed(2); };
   [$('sGravity'), $('sElastic')].forEach(fill);
 
@@ -661,6 +661,7 @@ kbd { font: inherit; font-weight: 800; border: var(--thin); padding: 0 6px; disp
   }
   app.on('lost', ({ name, how }) => { if (how === 'eaten') caption(`The black hole eats ${name === 'merged world' ? 'the merged world' : name}`, sim.settings.gravity > 0 ? 'Its tides pull a world apart before it swallows the pieces.' : 'Gravity is off, but whatever falls inside still never comes out.', 6); });
   app.on('roll', () => { renderBomb(); renderWeapon(); });
+  app.on('aiming', on => { if (!on) $('story').classList.remove('show'); });
   // a fresh start: nothing has happened yet, so no caption about the last crash
   app.on('loaded', () => { if (sim.time === 0) { $('story').classList.remove('show'); mostMomentum = 0; $('p-physics').scrollTop = 0; } });
   app.on('banner', ({ title, sub }) => { if (!onCover) caption(title, sub, 3 + (sub || '').length / 28); });

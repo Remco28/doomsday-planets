@@ -69,11 +69,13 @@ Outer radius of each layer as a share of the planet's radius. Densities are roun
 - **Energy graph:** gravity energy starts at zero and goes down as worlds fall. Heat is every bit of motion lost to friction, plus what weapons add as heat.
 - **Roche distance:** *d ≈ 2.44 R (ρ_big / ρ_small)^⅓*.
 - **Weapons:** impactor mass from *E = ½mv²* (rock of 3,000 kg/m³). It flies at 20 km/s, or at the target's escape speed, or as fast as it takes to keep the rock under 1% of the target's mass, whichever is highest; antimatter mass from *E = 2mc²*; black-hole horizon *r = 2GM/c²*. The dinosaur-killer yardstick is 3×10²³ J.
+- **Time** moves in equal steps and chance comes from a fixed seed, so the same launch always ends the same way, on a fast computer or a slow one.
+- **Forecast:** the worlds are treated as flat discs, which pull a little harder up close than points do. It ignores tides, so the real impact speed is usually within 3%, and up to about 8% off in the worst scenes.
 - **Momentum:** every internal force is equal and opposite, so the total stays put. Cannons, weapons and new worlds bring momentum in from outside; the panel subtracts what they added.
 
 ## Where it bends the truth
 
-- It is **two-dimensional**, with about 60 to 330 particles per world on the desktop page and 40 to 170 on the phone page. Research simulations are 3D with millions.
+- It is **two-dimensional**, with about 60 to 330 particles per world on the desktop page. The phone page uses 40 to 170 in the big scenes and the same number as the desktop in the small ones. Research simulations are 3D with millions.
 - Temperatures are indicative. Hot matter is given extra heat capacity to stand in for melting, vaporization and ionization.
 - Crusts are drawn far thicker than real ones so you can see them.
 - Small worlds break apart more easily than they would in a proper hydrodynamic model.
@@ -93,6 +95,6 @@ These are set up to show a real idea, and tuned until the simulation does it.
   - *Calculated:* the fall, the hit, the sinking and the rubble. Rock this large flows, so once a much smaller rocky world has come to rest on a bigger one it loses its stiffness, spreads downhill and is added to the bigger world. Its mass and momentum are carried over. How fast it sinks is chosen for the screen.
   - *Staged:* everything after the words "Many years later". The ring of grains gathering into a Moon is an animation, and the finished Moon is then placed on a round orbit at 3.6 Earth radii, about 16 times closer than today. Most studies expect this to take months or years. A [2022 study](https://arxiv.org/abs/2210.01814) found that a moon could also be thrown straight into orbit within hours. At this game's pace, even one year would take about eleven hours to watch.
 - **Who tipped Uranus?** Uranus starts upright, without rings. The hit by a world of three Earth masses swings its pole nearly toward you. The real planet is tipped by 98 degrees. The exact angle here is a product of the flat plane.
-- **Mercury's lost mantle.** A young Mercury of 2.25 times today's mass and about 26 to 28% iron is hit head-on. What is left is about 47% iron on the computer and 39% on the phone, which uses fewer pieces, and the closing caption gives the measured number. The real Mercury is about 70% iron, so the toy shows the direction, not the full result.
+- **Mercury's lost mantle.** A young Mercury of 2.25 times today's mass and about 26 to 28% iron is hit head-on. What is left is about 40% iron, the same on both pages, and the closing caption gives the measured number. The real Mercury is about 70% iron, so the toy shows the direction, not the full result.
 - **Jupiter takes a hit.** The two bodies are as big as the Moon so that you can see them. The pieces of Shoemaker-Levy 9 were only about a kilometer wide.
 - **Slingshot.** Three Earths pass without touching, and their paths turn by about 80 degrees.

@@ -568,7 +568,7 @@
     }],
 
     laws: ['GRAVITY LAB', body => {
-      body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, v => { sim.settings.gravity = v; app.updateForecast(); }, null, 'gravity', 1));
+      body.appendChild(slider('GRAVITY (G)', sim.settings.gravity, 0, 3, 0.1, v => `${v.toFixed(1)}×`, app.setGravity, null, 'gravity', 1));
       body.appendChild(note('SET IT TO 0 MID-CRASH AND WATCH EVERYTHING FLY OFF.'));
       const rebuild = () => { cfg.aims = [null, null, null]; app.build(false); };
       const hand = app.byHand() && cfg.approach;
@@ -664,6 +664,7 @@
     app.aimMode();
     alertBox('AIM MODE', 'DRAG THE ARROW TIPS,\nTHEN PRESS LAUNCH.', false);
   };
+  app.on('aiming', on => { $('bAim').classList.toggle('on', on); if (!on && !sheet) $('alert').classList.remove('show'); });
   const syncOpts = () => all('[data-opt]').forEach(b => {
     b.classList.toggle('on', !!opts[b.dataset.opt]);
     b.setAttribute('aria-pressed', !!opts[b.dataset.opt]);

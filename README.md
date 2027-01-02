@@ -42,6 +42,7 @@ Masses, radii, layers, binding energies and atmosphere loss come from published 
 | `index.html`, `mobile.html` | the two interfaces |
 | `shared/data.js` | planets, materials, scenarios |
 | `shared/sim.js` | physics |
+| `shared/worlds.js` | keeps the list of worlds: which have merged, sunk in, broken up or been eaten |
 | `shared/ink.js` | desktop graphics: inked comic |
 | `shared/render.js` | phone graphics: fixed-palette pixel art |
 | `shared/gl.js`, `shared/maps.js` | WebGL helpers, real coastlines |
@@ -49,7 +50,10 @@ Masses, radii, layers, binding energies and atmosphere loss come from published 
 | `shared/audio.js`, `shared/sounds.js` | sound playback, and the clips packed into one file |
 | `sounds/`, `tools/pack-sounds.py` | the original clips, and the script that packs them |
 | `fonts/` | Shantell Sans and Dela Gothic One |
+| `tests/` | the checks |
 | `docs/DESIGN.md` | style rules for both pages |
+
+`node tests/run.js` plays every scene on both pages in eleven ways, without a browser, and checks that the picture, the words and the physics agree. It takes about two minutes. Add words to run only some: `node tests/run.js titans phone`.
 
 After changing a clip in `sounds/`, run `python3 tools/pack-sounds.py`.
 

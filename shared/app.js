@@ -350,11 +350,17 @@
       }
     }
 
+    /* Gravity can be changed at any time. Worlds that wait to be launched on an orbit need a new speed for it */
+    function setGravity(g) {
+      sim.settings.gravity = g;
+      if (sim.time === 0 && cfg.mode === 'binary') build(state.running); else updateForecast();
+    }
     function updateForecast() {
       // under way: from where the worlds are now. Before launch: from where the sliders would put them
       const G = sim.settings.gravity, moving = sim.time > 0 && !sim.impacted;
       const list = moving ? sim.worlds : Lab.sim.place(cfg, G);
-      state.gap = Math.hypot(list[0].cx - (list[1] || list[0]).cx, list[0].cy - (list[1] || list[0]).cy);
+      if (list.length < 2) { state.forecast = null; return; }      // a forecast needs two worlds
+      state.gap = Math.hypot(list[0].cx - list[1].cx, list[0].cy - list[1].cy);
       const f = state.forecast = Lab.sim.forecast(list, G, moving ? sim.holes : []);
       // on the way out again: the closest pass is the one that has already happened
       if (moving && f.outcome === 'MISS' && sim.closest < sim.minGap - 0.05 * sim.scale) { f.past = true; f.gap = Math.min(f.gap, sim.closest); }
@@ -377,12 +383,14 @@
       let [title, detail] = OUTCOMES[f.outcome]();
       const km = v => { const n = v * U.R_EARTH_KM, q = Math.round(n / 100) * 100; return q >= 1000 ? Lab.data.formatNum(q) : Math.round(n); };
       if (f.outcome === 'MISS' && isFinite(f.gap)) { if (f.past) title = 'They missed'; detail = `The closest pass ${f.past ? 'left' : 'leaves'} a gap of ${km(f.gap)} km.`; }
+      if (f.brush) { title = 'They only just miss'; detail += ' That is so close that they may still brush.'; }
       if (f.outcome === 'MERGER' && f.impact > 0.7) detail = 'A glancing first touch. Then gravity pulls them back together.';
       if (f.third) {
         if (f.together) detail += ' The third world arrives almost at the same moment, so this is a rough guess.';
         else if (f.then) detail += { MISS: ' The third world misses them.', MERGER: ' Then the third world joins them.', SWALLOWED: ' Then the third world is swallowed too.', 'HIT AND RUN': ' Then the third world clips them and flies on.' }[f.then.outcome] || ' Then the third world crashes into what is left.';
         else detail += ' The third world is not part of this crash.';
       }
+      if (f.loose) detail += ' With gravity off, a gas world slowly drifts apart on the way, so this is a rough guess.';
       if (f.holes) detail += ' With a black hole about, this is a rough guess.';
       return { title, detail };
     }
@@ -505,7 +513,8 @@
       const d = defaults(), all = what === undefined, [key, which] = [].concat(what);
       let again = false;
       for (const k of ['approach', 'angle', 'dist', 'stagger']) if ((all || key === k) && cfg[k] !== d[k]) { cfg[k] = d[k]; again = true; }
-      for (const k of ['gravity', 'elasticity']) if (all || key === k) sim.settings[k] = d[k];
+      if (all || key === 'elasticity') sim.settings.elasticity = d.elasticity;
+      if (all || key === 'gravity') setGravity(d.gravity);
       cfg.slots.forEach((q, i) => { if ((all || key === 'mass' && which === i) && q.massScale !== d.mass[i]) { cfg.slots[i] = { ...q, massScale: d.mass[i] }; again = true; } });
       for (const k in d.power) if (all || key === 'power' && which === k) state.weapon.power[k] = d.power[k];
       if ((all || key === 'approach') && cfg.aims.some(Boolean)) again = true;
@@ -552,7 +561,8 @@
       return lookAt({ x, y }, cam.tz);
     }
 
-    const near = q => standing().some(w => [0, 1.2].some(t => Math.hypot(q.x - w.cx + (q.vx - w.vx) * t, q.y - w.cy + (q.vy - w.vy) * t) < 11 * Math.max(1, sim.scale)));      // a black hole close to the action, or about to be
+    const AHEAD = 1;
+    const near = q => standing().some(w => [0, AHEAD].some(t => Math.hypot(q.x - w.cx + (q.vx - w.vx) * t, q.y - w.cy + (q.vy - w.vy) * t) < 11 * Math.max(1, sim.scale)));      // a black hole close to the action, or about to be
     function fit(instant) {
       if (!sim.bodies.length) return;
       const live = standing(), q = room();
@@ -566,6 +576,9 @@
         const pad = b.R * (b.def.ringSystem ? 2.4 : ink ? 1.25 : 1.5) + (ink ? 0.3 : 0.5);
         minX = Math.min(minX, b.cx - pad); maxX = Math.max(maxX, b.cx + pad);
         minY = Math.min(minY, b.cy - pad); maxY = Math.max(maxY, b.cy + pad);
+        // on its way out: make room for where it will be when the camera has caught up
+        const x = b.cx + b.vx * AHEAD, y = b.cy + b.vy * AHEAD;
+        if (!instant && state.running && (b.cx - cx) * b.vx + (b.cy - cy) * b.vy > 0) { minX = Math.min(minX, x - b.R); maxX = Math.max(maxX, x + b.R); minY = Math.min(minY, y - b.R); maxY = Math.max(maxY, y + b.R); }
       }
       // everyone has flown off in their own direction: stay with the heaviest
       if (!isFinite(minX)) { const b = live.reduce((p, q) => (q.M > p.M ? q : p)), r = b.R * 2.5; minX = b.cx - r; maxX = b.cx + r; minY = b.cy - r; maxY = b.cy + r; }
@@ -618,6 +631,7 @@
     }
 
     function setRunning(run) {
+      if (state.aiming) { state.aiming = false; emit('aiming', false); }      // launched, or laid out again
       if (state.running === run) return;
       state.running = run;
       emit('running', run);
@@ -627,7 +641,9 @@
     function aimMode() {
       build(false);
       opts.vectors = true;
+      state.aiming = true;
       emit('opts');
+      emit('aiming', true);
       emit('banner', { title: 'AIM YOUR WORLDS', sub: 'Drag each arrow to set speed and direction, then press Launch.', tone: 'info' });
     }
 
@@ -674,7 +690,7 @@
         } else if (e.type === 'roche') {
           audio.play('groan', { gain: 0.75, every: 4 });
           updateForecast();
-          const miss = state.forecast.outcome === 'MISS', guess = sim.holes.length > 0, story = PRESETS.find(p => p.id === cfg.preset).group === 'story';
+          const miss = !state.forecast || state.forecast.outcome === 'MISS', guess = sim.holes.length > 0, story = PRESETS.find(p => p.id === cfg.preset).group === 'story';
           const pair = Math.max(...sim.worlds.map(p => Math.max(0, ...sim.worlds.map(q => Math.hypot(p.vx - q.vx, p.vy - q.vy)))));
           const next = guess ? '' : miss ? 'These worlds are only passing, so there is no time for that.' : 'These worlds are falling in too fast for that. They will hit first.';
           if (!story && (miss || guess || sim.minGap / (pair || 1) > 0.9)) emit('banner', { title: 'INSIDE THE ROCHE LIMIT', next: guess ? '' : miss ? 'THESE ARE ONLY PASSING.' : 'THESE WILL HIT FIRST.', sub: `A moon that stayed this close would be pulled to pieces by tides. ${next}`, tone: 'warn' });
@@ -981,10 +997,17 @@
     function updateCamera(dtReal) {
       const was = { x: cam.x, y: cam.y, zoom: cam.zoom };
       moveCamera(dtReal);
-      // never so fast that a world seems to leap across the screen (with none in sight, hurry)
-      const most = Math.min(renderer.width, renderer.height) / cam.zoom * (state.seen < 0.05 ? 8 : 1.1) * dtReal, d = Math.hypot(cam.x - was.x, cam.y - was.y), z = Math.pow(1.9, dtReal);
-      if (d > most) { cam.x = was.x + (cam.x - was.x) * most / d; cam.y = was.y + (cam.y - was.y) * most / d; }
+      const z = Math.pow(1.9, dtReal);
       cam.zoom = Math.max(was.zoom / z, Math.min(was.zoom * z, cam.zoom));
+      // while everyone races apart, zooming out takes a moment: until then the heaviest world is the one to keep
+      const main = cam.auto && cam.follow === 'com' ? standing().reduce((m, w) => (!m || w.M > m.M ? w : m), null) : null;
+      if (main) {
+        const at = lookAt({ x: main.cx, y: main.cy }, cam.zoom), q = room(), w = Math.max(0, q.w / 2 / cam.zoom - main.R), h = Math.max(0, q.h / 2 / cam.zoom - main.R);
+        cam.x = Math.max(at.x - w, Math.min(at.x + w, cam.x)); cam.y = Math.max(at.y - h, Math.min(at.y + h, cam.y));
+      }
+      // never so fast that a world seems to leap across the screen (with none in sight, hurry)
+      const most = Math.min(renderer.width, renderer.height) / cam.zoom * (state.seen < 0.05 ? 8 : 1.1) * dtReal, d = Math.hypot(cam.x - was.x, cam.y - was.y);
+      if (d > most) { cam.x = was.x + (cam.x - was.x) * most / d; cam.y = was.y + (cam.y - was.y) * most / d; }
     }
     /* Dragged the picture away and nothing is left to see: after a moment, go back to the worlds */
     function findAgain(dtReal) {
@@ -999,33 +1022,33 @@
     function moveCamera(dtReal) {
       findAgain(dtReal);
       const k = 1 - Math.pow(0.001, dtReal);
-      const closeUp = state.cine > 0 && !sim.holes.length;      // a black hole moves too fast for the slow push-in
-      if (cam.auto && !closeUp) {
-        const target = fit(false);
-        if (target && cam.follow === 'com') {
-          cam.x += (target.x - cam.x) * k * 0.6; cam.y += (target.y - cam.y) * k * 0.6;
+      // the slow push-in towards an impact leans on the view below. It never replaces it, so nobody slides out of the picture
+      const closeUp = state.cine > 0 && opts.cinema && state.cineFocus && cam.follow !== 'free' && !sim.holes.length;
+      const target = cam.auto ? fit(false) : null;
+      let goal = cam.tz;
+      if (closeUp) {
+        const q = room(), p = 1 - state.cine / state.cineDur, base = target || { x: cam.x, y: cam.y };
+        let amt = Math.sin(Math.min(1, p * 1.25) * Math.PI), to;
+        const inView = w => Math.abs(w.cx - to.x - q.dx / goal) + 0.5 * w.R < q.w / 2 / goal && Math.abs(w.cy - to.y - q.dy / goal) + 0.5 * w.R < q.h / 2 / goal;
+        const held = standing().filter(w => Math.hypot(w.cx - state.cineFocus.x, w.cy - state.cineFocus.y) < 34 * Math.max(1, sim.scale));
+        for (let n = 0; n < 9; n++, amt = n < 8 ? amt * 0.7 : 0) {
+          goal = cam.tz * (1 + 0.5 * amt);
+          const at = lookAt(state.cineFocus, goal, q);
+          to = { x: base.x + (at.x - base.x) * amt, y: base.y + (at.y - base.y) * amt };
+          if (held.every(inView)) break;
         }
-      }
+        if (cam.auto && cam.follow === 'com') { cam.x += (to.x - cam.x) * k * 0.6; cam.y += (to.y - cam.y) * k * 0.6; }
+      } else if (target && cam.follow === 'com') { cam.x += (target.x - cam.x) * k * 0.6; cam.y += (target.y - cam.y) * k * 0.6; }
       if (typeof cam.follow === 'number') {
         const b = sim.bodies[cam.follow];      // wherever it is now, even if something has taken it in
         if (b) { const p = lookAt({ x: Lab.worlds.homeOf(b).cx, y: Lab.worlds.homeOf(b).cy }, cam.zoom); cam.x += (p.x - cam.x) * k; cam.y += (p.y - cam.y) * k; }
-      } else if (cam.follow === 'com' && !cam.auto && sim.worlds.length && !closeUp) {
+      } else if (cam.follow === 'com' && !cam.auto && sim.worlds.length) {
         let x = 0, y = 0, M = 0;
         for (const b of sim.worlds) { x += b.cx * b.M; y += b.cy * b.M; M += b.M; }
         if (M > 0) { const p = lookAt({ x: x / M, y: y / M }, cam.zoom); cam.x += (p.x - cam.x) * k * 0.5; cam.y += (p.y - cam.y) * k * 0.5; }
       }
-      let goal = cam.tz;
-      if (closeUp && opts.cinema && state.cineFocus && cam.follow !== 'free') {
-        // push in towards the impact, then ease back out
-        const p = 1 - state.cine / state.cineDur;
-        // but not when a giant already fills the picture, or half of it would slide out of view
-        const q = room(), big = standing().reduce((m, b) => Math.max(m, b.R), 0), fills = 2 * big * cam.tz / Math.min(q.w, q.h);
-        const amt = Math.sin(Math.min(1, p * 1.25) * Math.PI) * Math.max(0, Math.min(1, (0.6 - fills) / 0.3));
-        goal = cam.tz * (1 + 0.5 * amt);
-        const at = lookAt(state.cineFocus, cam.zoom, q);
-        cam.x += (at.x - cam.x) * k * 0.45 * amt;
-        cam.y += (at.y - cam.y) * k * 0.45 * amt;
-      }
+      // on the way to a new place, zoom in only as far as that place is already in the picture
+      if (target && cam.follow === 'com') goal = Math.min(goal, 1 / (1 / goal + 2 * Math.max(Math.abs(target.x - cam.x) / renderer.width, Math.abs(target.y - cam.y) / renderer.height)));
       cam.zoom *= Math.pow(goal / cam.zoom, Math.min(1, k * 0.9));
     }
 
@@ -1411,7 +1434,7 @@
     const app = {
       sim, get renderer() { return renderer; }, fx, audio, cfg, cam, opts, state, WEAPONS, arrowTip,
       on, emit, build, loadPreset, setRunning, aimMode, resumeSlow, cannons, doom, bomb, fireAt,
-      defaults, settings, restore, setSpeed, setMode, setWorld, threeEarths, byHand, standing, room, drag, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
+      defaults, settings, restore, setSpeed, setMode, setWorld, setGravity, threeEarths, byHand, standing, room, drag, weaponReadout, readouts, updateForecast, forecastText, fateText, fit, tick, toScreen,
       toggle() { setRunning(!state.running); },
       reset() { build(false); },
       step() { setRunning(false); const t = sim.advance(0.015, judge); updateRings(t); handleEvents(); emit('ui'); },
